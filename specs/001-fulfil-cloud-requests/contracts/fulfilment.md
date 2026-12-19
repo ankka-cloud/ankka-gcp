@@ -78,10 +78,10 @@ holder is the request with a credential generation in its status, else the older
 storage credential of <namespace>/<name>`.
 
 A Secret the API server refuses to write, because it is immutable or an admission policy forbids it, is
-`Failed`: `patching the Secret <namespace>/<name>: the API server answered <code>`, tried again every
-retry interval. It is asked by a dry-run `patch` before a credential is made, so none is spent; one
-refused only when it is written is ended at once. An answer that does not say whether it was written (a
-timeout, a 5xx) ends nothing. What the credential in place replaced ends at its own grace all the same.
+`Failed`: `patching the Secret <namespace>/<name>: the API server answered <code>`, or `offering` for
+one that is not there, tried again every retry interval. It is asked by a dry run before a credential
+is made, so none is spent; one refused only when it is written is ended at once. An answer that does
+not say whether it was written (a timeout, a 5xx) ends nothing, nor does a refusal that follows one. What the credential in place replaced ends at its own grace all the same.
 
 A request done at its generation, with only an ending owed, says nothing new whatever Google Cloud
 answers: the ending is tried again.

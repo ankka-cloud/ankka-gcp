@@ -85,6 +85,9 @@ for spec work, `feat(001): ...`. Pull request bodies follow `.github/pull_reques
 - fabric8's `patch(context, "<json>")` reads the resource first, so under the provider's grant a
   Secret's patch is a 403 that no stand-in shows. `patch(context, item)` sends the patch alone; a
   `null` in `data` survives it and takes the entry out. (2026-12-19)
+- fabric8 retries every request ten times by itself, a `POST` too. A `create` whose answer was lost is
+  then a 409 of its own making, which reads as "already there". The process's client is built by
+  `Fabric8Cluster.client`, which sends once; never build another. (2026-12-19)
 - A file ankka keeps as a symbolic link (the CRD under the operator's resources) is its target's
   path in `git show`; `scripts/contract-sync.sh` follows it. (2026-12-19)
 - ankka's `certmanager` component turns on the Gateway API, and cert-manager exits without that

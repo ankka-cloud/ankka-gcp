@@ -27,6 +27,8 @@ What this provider does not do, and what it does in a way you might not expect.
 - If the provider stops after making one and before writing it, and the service is then deleted and
   applied again so that its Secret is found already there, the spare one works until the next
   replacement's grace has passed. It is in no Secret, and counts toward the ten.
+- An ended credential that Google Cloud will not let the provider deactivate, because a role was taken
+  away, shows only in the provider's log: the request stays `Ready`, since the one in use is.
 - A Secret made immutable cannot be given another. The request says so, and spends none.
 - One `bucket-credential` request per identity. A second is `Failed`, naming the first.
 
