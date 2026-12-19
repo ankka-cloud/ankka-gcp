@@ -4,7 +4,8 @@ What an administrator is given and what the provider asks of its surroundings.
 
 ## What ankka's `cloud-provider` component gives (ankka's, vendored under `contract/`)
 
-Namespace `ankka-cloud-provider`; ServiceAccount `ankka-cloud-provider`; ClusterRole and binding
+Four files, `kustomization.yaml` among them, so `contract/cloud-provider` is itself a component an
+overlay names. Namespace `ankka-cloud-provider`; ServiceAccount `ankka-cloud-provider`; ClusterRole and binding
 (`cloudresources` get/list/watch; `cloudresources/status` get/update/patch; `secrets`
 create/patch); ConfigMap `ankka-cloud` with `ANKKA_CLOUD_PROVIDER`, `_ACCOUNT`, `_LOCATION`,
 `_KMS_KEY`, `_ACKNOWLEDGEMENT_BOUND`, `_ROTATION_GRACE`.
@@ -38,8 +39,11 @@ patches:
         value: <the provider's Google service account>
 ```
 
-Or, without kustomize, the release's `ankka-gcp-<version>.yaml`, which names the image at that
-version and leaves the one annotation to set.
+The kustomize route sets `images` by hand, as above. Without kustomize, the release's
+`ankka-gcp-<version>.yaml` names the image at that version and leaves the one annotation to set.
+It holds exactly two objects, the Deployment and the annotated ServiceAccount: it is the test
+overlay's render with ankka's own objects filtered out, so applying it never overwrites an
+installation's `ankka-cloud` ConfigMap, its namespace or its grant. `InstallSuite` asserts that.
 
 ## Starting
 
@@ -47,7 +51,7 @@ version and leaves the one annotation to set.
 |---|---|
 | `ANKKA_CLOUD_PROVIDER` is not `gcp` | exit 1: `ANKKA_CLOUD_PROVIDER is "<value>"; this is the provider for "gcp"` |
 | `ANKKA_CLOUD_ACCOUNT` or `ANKKA_CLOUD_LOCATION` empty | exit 1 naming the variable |
-| `ANKKA_CLOUD_ROTATION_GRACE` or `ANKKA_GCP_RETRY_INTERVAL` not a duration | exit 1 naming it |
+| `ANKKA_CLOUD_ROTATION_GRACE` or `ANKKA_GCP_RETRY_INTERVAL` not a duration (`30s`, `2m`, `1h`, as ankka's `CloudSettings.read` takes them) | exit 1 naming it |
 | `GOOGLE_APPLICATION_CREDENTIALS` set | exit 1: the provider takes no key file |
 | otherwise | `/live` answers at once; `/ready` answers once the watch has listed every request |
 
@@ -76,15 +80,15 @@ The README says: these are owner-equivalent; they are broader than the calls the
 install it only in a project that holds nothing but the installation; the APIs that must be on
 (Cloud Storage, IAM, Resource Manager, Secret Manager, KMS, IAM Credentials); the organisation
 policies that must not be enforced (`storage.restrictAuthTypes` against HMAC,
-`iam.disableServiceAccountCreation`, `storage.publicAccessPrevention` when public buckets are
-wanted); and what stays the administrator's: removing ended storage credentials, and cleaning the
+`iam.disableServiceAccountCreation`, and, when public buckets are wanted,
+`storage.publicAccessPrevention` and domain-restricted sharing); and what stays the administrator's: removing ended storage credentials, and cleaning the
 project.
 
 ## The release
 
 | Trigger | Publishes |
 |---|---|
-| a `v*` tag | `ghcr.io/ankka-cloud/ankka-gcp:<version>` for amd64 and arm64, and `latest`; a GitHub release with `ankka-gcp-<version>.yaml` |
+| a `v*` tag | `ghcr.io/ankka-cloud/ankka-gcp:<version>` for amd64 and arm64, and no other tag; a GitHub release with `ankka-gcp-<version>.yaml` |
 | anything else | nothing |
 
 The job refuses a dirty tree, a version that is not the tag's, and a package that is not publicly

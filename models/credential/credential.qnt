@@ -21,7 +21,7 @@
 // provider's and Google Cloud's clocks are one); the limit of ten; several buckets under one
 // credential (a grant, no storage credential made); a second provider (the install runs one).
 //
-// mirrors: nothing yet, ankka.gcp.credential.CredentialPlan is not written
+// mirrors: nothing yet, ankka.gcp.plan.CredentialPlan is not written
 //
 // check: asContractReads violates secretNeverEnded
 // check: probeWithTime violates secretNeverEnded
@@ -67,6 +67,12 @@ module credential {
       if (cur >= 0 and ks[i].made < ks[cur].made) acc.replaceAt(i, { made: ks[i].made, working: false })
       else acc)
   }
+
+  // A first offer was taken: every other storage credential of the identity is ended, since none
+  // of them is in a secret.
+  pure def endedBut(ks: List[Key], keep: int): List[Key] =
+    ks.indices().fold(ks, (acc, i) =>
+      if (i != keep) acc.replaceAt(i, { made: ks[i].made, working: false }) else acc)
 
   action init = all {
     nondet s = Set(-1, -2).oneOf()
@@ -145,8 +151,10 @@ module credential {
     doing == "written",
     if (asked) all { inPlace' = wanted, reportedAt' = creds[held].made }
     else all { inPlace' = inPlace, reportedAt' = reportedAt },
+    // An offer taken (no credential generation was in place): the others are ended with it.
+    creds' = if (asked and inPlace == 0) endedBut(creds, held) else creds,
     doing' = "idle", held' = -1,
-    wanted' = wanted, asked' = asked, creds' = creds, secret' = secret, now' = now,
+    wanted' = wanted, asked' = asked, secret' = secret, now' = now,
   }
 
   // Executor: the secret was there, so the storage credential just made is ended at once.

@@ -19,11 +19,13 @@ and lacks those; the documentation page is the one a provider's author is told t
 
 **Decision**: `ankka.gcp.contract` declares the request, its status, the six kinds and four phases
 as case classes, read and written through fabric8's generic resource API. `contract/` holds ankka's
-`cloudresource.yaml` and the three files of the `cloud-provider` component, copied from tag
-`v<V.ankka>` by `scripts/contract-sync.sh`, with the tag and each file's sha256 in `contract/SOURCE`.
-`ContractShapeSuite` fails when a field, kind or phase in the vendored schema is missing from the
-types or the reverse; `contract-sync.sh --check` in CI fails when a vendored file's digest is not
-`SOURCE`'s or `SOURCE`'s tag is not `V.ankka`. The k3s suite installs the vendored files, so the
+`cloudresource.yaml` and the four files of the `cloud-provider` component (`kustomization.yaml`,
+`namespace.yaml`, `rbac.yaml`, `settings.yaml`, so the copy is itself a component an overlay can
+name), copied from tag `v<V.ankka>` by `scripts/contract-sync.sh`, with the tag and each file's
+sha256 in `contract/SOURCE`. `ContractShapeSuite` fails when a field, kind or phase in the vendored
+schema is missing from the types or the reverse; `contract-sync.sh --check` fails when a vendored
+file's digest is not `SOURCE`'s or `SOURCE`'s tag is not `V.ankka`, and, given a checkout of ankka
+(always in CI), when a vendored file is not byte for byte ankka's at that tag. The k3s suite installs the vendored files, so the
 provider is tested against the definition and the grant ankka ships.
 
 **Rationale**: the contract is a Kubernetes resource and a page, not a Scala class; a provider in
@@ -39,13 +41,14 @@ build, minutes per resolve, and couples two builds' plugins).
 
 ## R3. The cluster client is fabric8, as ankka's operator and scripted provider
 
-**Decision**: fabric8 `kubernetes-client` 7.9.1, a shared informer on `cloudresources` in every
+**Decision**: fabric8 `kubernetes-client` 7.9.0, a shared informer on `cloudresources` in every
 namespace, one worker thread. Status is written with `editStatus` on the object just read (its
 `resourceVersion` makes a lost race a conflict, which is another pass). A Secret is written with
 `create` and JSON merge `patch`, as `ScriptedCloudProvider` does.
 
 **Rationale**: the same client, verbs and patch type as the reference provider, so behaviour the
-contract's features observe is the same; pinned to ankka's version so the two are bumped together.
+contract's features observe is the same; pinned to the version ankka `v<V.ankka>` pins (7.9.0 at
+0.21.0) so the two are bumped together.
 
 ## R4. Google Cloud is reached over REST with the JDK's client
 
@@ -83,15 +86,23 @@ is in the Secret must follow from the status and Google Cloud's list. Modelled i
 
 **Decision**:
 
-1. *No status yet.* Probe: `create` the Secret with `dryRun=All`. A 409 means it is there: make no
-   key; report `Ready`, `credentialGeneration` = the spec's, **no** `credentialReportedAt`. Otherwise
-   make a key, `create` the Secret for real; on `Created` end every other active key of the identity
-   (none is in a Secret) and report `Ready` with `credentialReportedAt` = the key's `timeCreated`
-   as Google Cloud gives it; on a 409 (someone wrote it in between) end the key just made and report
-   as the probe's 409.
-2. *Status generation below the spec's.* Make a key, `patch` the Secret, report the new generation
-   with `credentialReportedAt` = that key's `timeCreated`.
-3. *Status generation at the spec's.* Make nothing. Grant the identity on any bucket the request
+The three cases are keyed on `status.credentialGeneration`, never on whether a status exists: a
+request answered `Waiting` (FR-034) or `Failed` (the limit) has a status and may have no
+credential generation in place. Every `Waiting` or `Failed` write carries forward the status's
+`credentialGeneration`, `credentialReportedAt`, `recovered` and `outputs` unchanged, so what is in
+place and when is never lost to a failure.
+
+1. *No credential generation in the status.* Probe: `create` the Secret with `dryRun=All`. A 409
+   means it is there: make no key; report `Ready`, `credentialGeneration` = the spec's, **no**
+   `credentialReportedAt`. Otherwise make a key and `create` the Secret for real, as one action
+   whose outcome decides the rest: on `Created` end every other active key of the identity (none
+   is in a Secret) and report `Ready` with `credentialReportedAt` = the key's `timeCreated` as
+   Google Cloud gives it; on a 409 (someone wrote it in between) end only the key just made, since
+   one of the others may be the one in the Secret, and report as the probe's 409.
+2. *Status credential generation below the spec's.* Make a key, `patch` the Secret (a `patch`
+   answered not found, because the Secret was removed by hand, is followed by `create`), report
+   the new generation with `credentialReportedAt` = that key's `timeCreated`.
+3. *Status credential generation at the spec's.* Make nothing. Grant the identity on any bucket the request
    names that it lacks. When `credentialReportedAt` is present and now is at or past it plus the
    rotation grace plus one minute: the key in place is the newest with `timeCreated` at or before
    that time; make inactive every active key made before it. With no `credentialReportedAt`, end
@@ -100,8 +111,12 @@ is in the Secret must follow from the status and Google Cloud's list. Modelled i
 5. *The limit.* `hmacKeys.create` refused for the ten-key limit is `Failed`:
    `<identity> already has ten storage credentials, ended ones counted; an administrator removes
    ended ones before another can be issued`.
-6. *One request per identity.* Before making a key the provider lists the cluster's
-   `bucket-credential` requests; another naming the same identity is `Failed` naming it.
+6. *One request per identity.* The check is made only for a request with no credential
+   generation in its status, before making a key: the provider lists the cluster's
+   `bucket-credential` requests, and when another names the same identity the holder is the one
+   with a credential generation in its status, or, when neither has one, the one with the older
+   `creationTimestamp` and then the lesser name. A request that is not the holder is `Failed`
+   naming the holder. The holder's rotation is never refused for the other.
 
 **Rationale**: the model finds the fault in the contract read literally: a key made and never
 written, then the service deleted and applied again, leaves a newer active key than the one in the
@@ -200,7 +215,10 @@ that against ankka's control plane when it writes the request (list below).
 **Decision**: `key` is a Cloud KMS key's full resource name, as the installation set
 `cloudKmsKey`. A `wrapping-key` request grants `roles/cloudkms.cryptoKeyEncrypterDecrypter` on that
 key to the request's identity when it is the one R7 derives for the request's subject; otherwise
-`Failed`: `no identity <identity> was made for this subject`. A bucket whose `kmsKey` is not empty
+`Failed`: `no identity <identity> was made for this subject`. The subject's own identity that does
+not exist yet is `Waiting`, on every kind that names one: a service account just made can be
+missing from a read for some seconds, and `Failed` would be tried again only after the retry
+interval. A bucket whose `kmsKey` is not empty
 is made with it as its default key, after Cloud Storage's own service agent for the project
 (`projects.serviceAccount.get`) is granted the same role on it.
 
@@ -215,11 +233,23 @@ request written to reach across subjects.
 server, and unless it is another provider's or done (acknowledged at this generation and `Ready` or
 `Recovered`, with nothing owed under R6.3) runs: `Executor.observe` (what Google Cloud and the
 cluster hold that this kind's decision needs), `Plan.decide` (pure), the actions in order, then
-the status in one write with `observedGeneration`. An action that fails stops the pass:
+the status with `observedGeneration`. A pass writes the status at most twice: when the decision
+makes an identity or a bucket that was observed absent, an acknowledged `Waiting` with the detail
+`making <thing>` is written before the first action, and the answer after the last. So a stop
+between making a thing and answering leaves a status that says the provider saw it absent, and the
+next pass answers `Ready`, not `Recovered`.
+
+**`Recovered` or `Ready`**: a thing found is `Recovered` when the status carries neither the
+thing's output (it was never fulfilled here) nor a detail that begins `making ` (the provider
+never saw it absent); otherwise `Ready`. A `Waiting` or `Failed` written while a making is
+unfinished keeps that prefix: `making <thing>: <what on, or the reason>`.
+
+An action that fails stops the pass:
 
 - unreachable, 429, 5xx, or a 4xx Google documents as "not yet" (a service account just made and
-  not yet usable in a policy): `Waiting` with what on, tried again with backoff from five seconds
-  to two minutes;
+  not yet usable in a policy): `Waiting` with what on, tried again after 2, 4 and 8 seconds and
+  then with backoff from five seconds to two minutes. The bound that binds is ankka's suite's:
+  the identity, the bucket and the credential `Ready` within 60 seconds of the apply;
 - any other refusal: `Failed` with Google Cloud's `error.message`, tried again every
   `ANKKA_GCP_RETRY_INTERVAL` (default `5m`) and on start. A retry that fails with the same detail
   writes nothing;
@@ -235,11 +265,18 @@ the bucket's pass grants its own subject's identity when that account exists; th
 grants on every bucket a fulfilled `bucket` request of the same subject names (read from the
 cluster); the credential's pass grants on each bucket it names. So a service with no key
 (`objectStorageCredential: false`) is still granted, whichever of its two requests is answered
-first, and nothing waits.
+first, and nothing waits. The bucket's pass takes the identity as there when Google Cloud returns
+it or when the subject's `identity` request in the cluster is `Ready` or `Recovered`, so a read
+that lags the account's creation does not lose the grant.
 
-**"Another account or location"**: a status that says `Ready` or `Recovered` with an `account`
-other than the settings', or a `location` other than the request's (or, for a bucket found with no
-status, a bucket whose location is not the one asked) is `Failed` with the contract's words.
+**"Another account or location"**: judged before "done", for every request whose status carries
+the thing's output. The account is compared for every kind: a status whose `account` is not the
+settings' is `Failed` with the contract's words. The location is compared for a `bucket` only,
+the one kind that is made somewhere: a status whose `location` is not the request's (or the
+settings' when the request names none), or a bucket found whose location is not the one asked.
+An administrator who changes the installation's default location therefore fails no identity,
+credential, secret or key request. A request has no account field, so "asks for another account"
+can only be the provider's settings naming another.
 
 ## R13. Testing: one set of features, two worlds, plus the grant under k3s
 
@@ -326,7 +363,8 @@ Admin, Project IAM Admin, Role Administrator, Secret Manager Secret Accessor con
 `p_` prefix, and Cloud KMS Admin on the one wrapping key. The README says they are
 owner-equivalent and broader than the calls made. `RolesSuite` holds the list to the code: every
 call `RestGoogleCloud` makes names its permission, and each must be in a role the README's table
-lists (from a table of role contents kept in test resources, checked against Google Cloud nightly).
+lists (from a table of role contents kept in test resources, checked against Google Cloud by a
+step of the nightly run).
 
 ## R17. What is asked of ankka, not done here
 
@@ -334,8 +372,15 @@ lists (from a table of role contents kept in test resources, checked against Goo
 credential delete it, given the ten-key limit; `region` is `auto` on one page and the location on
 another; a provider that probes mints nothing on a conflict, and reports no time then; a new HMAC
 key can take a minute to work and a deactivated one three to stop, so "in place" and "ended" are
-not instants; seeding the account from a Secret needs a read no provider has; whatever R14's
-unknown turns up.
+not instants; seeding the account from a Secret needs a read no provider has; a credential made
+and never written is ended with the next rotation's grace, not "at the next pass", when one is
+already in place; a `Failed` or `Waiting` request is looked at again at a generation already
+acknowledged, where the contract says such a request "is done"; an `identity` named by a
+`bucket-credential` or `secret-access` request must be its subject's own; one `bucket-credential`
+request per identity; `public` on a backup bucket is `Failed`; `secrets.md` says a service reaches
+Secret Manager with no Google service account, and this provider makes one per subject;
+`secrets.md` says the provider reports whether the access log is on, and the contract has no
+place for it; whatever R14's unknown turns up.
 
 ## R18. Documentation
 
@@ -366,6 +411,11 @@ this build finds.
    the metadata server.
 10. Current versions of `google-auth-library-oauth2-http`, sbt-native-packager, sbt-dynver and
     sbt-buildinfo, and the actions the workflows use, at the time of the build.
+11. Deleting a service account in the sweep: whether its HMAC keys go with it, and whether an
+    account and a bucket of the same name can be made again the next night. The sweep makes each
+    key inactive and deletes it before the account either way.
+12. Organisation policies that refuse a public bucket: `storage.publicAccessPrevention` and
+    domain-restricted sharing (`iam.allowedPolicyMemberDomains`), which also refuses `allUsers`.
 
 ## Found during implementation
 

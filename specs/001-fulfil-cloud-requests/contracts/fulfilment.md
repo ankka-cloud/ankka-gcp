@@ -11,13 +11,16 @@ Names are in [names.md](names.md); the pass and its failures in research R12.
 | Another provider's request | untouched: no status, no call |
 | Done at this generation | nothing, unless a credential's grace is owed |
 | Fresh read | the request is read from the API server at the start of every pass |
-| The answer | one status write: `observedGeneration`, `phase`, `detail`, `account` = the settings', `location` = the request's `location` or the settings', `providerVersion` = `ankka-gcp <version>`, `outputs` |
+| The answer | one status write, after an acknowledged `Waiting` `making <thing>` when an identity or bucket observed absent is about to be made (research R12): `observedGeneration`, `phase`, `detail`, `account` = the settings', `location` = the request's `location` or the settings', `providerVersion` = `ankka-gcp <version>`, `outputs` |
 | Unknown kind | `Failed`: `kind <kind> is not implemented by ankka-gcp <version>` |
-| Moved | status `Ready`/`Recovered` with another account or location: `Failed`: `made in another account or location` |
+| Moved | judged before "done", for a request whose status carries the thing's output: a status `account` that is not the settings', for every kind; a status `location` that is not the one asked, for a `bucket` only: `Failed`: `made in another account or location` |
+| `Waiting` and `Failed` writes | carry forward `credentialGeneration`, `credentialReportedAt`, `recovered` and `outputs` |
+| `Recovered` or `Ready` | a thing found is `Recovered` when the status has neither its output nor a detail beginning `making `; otherwise `Ready` |
 | Google Cloud refuses | `Failed`: Google Cloud's `error.message`; tried again every retry interval |
-| Google Cloud cannot answer now | `Waiting`: `waiting on <what>`; backoff 5 s to 2 min |
+| Google Cloud cannot answer now | `Waiting`: `waiting on <what>`; again after 2, 4, 8 s, then backoff 5 s to 2 min |
 | A missing or malformed parameter | `Failed`: `<parameter> is missing` or `<parameter> is not <what it must be>` |
-| An `identity` that is not the subject's own | `Failed`: `no identity <identity> was made for this subject` (a backup bucket's credential: the contract's words) |
+| An `identity` that is not the one derived for the subject | `Failed`: `no identity <identity> was made for this subject` (a backup bucket's credential: the contract's words) |
+| The subject's own identity, not there yet | `Waiting`: `waiting on the identity <identity>`, for every kind that names one |
 | Removal | nothing |
 
 ## `identity`
@@ -45,7 +48,9 @@ Names are in [names.md](names.md); the pass and its failures in research R12.
    or `inherited` when `public`; the labels.
 4. `public`: `buckets.setIamPolicy` adds `allUsers` `roles/storage.objectViewer`; not public:
    removes it.
-5. Grant the subject's identity `roles/storage.objectUser` on the bucket when that account exists.
+5. Grant the subject's identity `roles/storage.objectUser` on the bucket when that account exists:
+   Google Cloud returns it, or the subject's `identity` request in the cluster is `Ready` or
+   `Recovered`.
 6. `Ready` or `Recovered`, outputs `bucket`, `endpoint` = `https://storage.googleapis.com`,
    `region` = `auto`, and `publicUrl` = `https://storage.googleapis.com/<bucket>` when public.
 
@@ -55,20 +60,25 @@ Research R6 is the protocol. Before it: each named bucket must exist and carry t
 subject in its labels (`Waiting` for one not there yet; `Failed`: `the bucket <name> was not made
 for this subject` otherwise), and the identity must exist (`Waiting`). Outputs: `secretName`.
 
-| Status | Secret | Does | Answers |
+| `status.credentialGeneration` | Secret | Does | Answers |
 |---|---|---|---|
-| none | there (probe 409) | nothing made | `Ready`, generation = the spec's, no report time |
-| none | absent | grant on each bucket; make a key; `create` the Secret; end every other active key | `Ready`, generation, report time = the key's `timeCreated` |
-| none | written in between (409 on the real create) | end the key just made | as the first row |
-| generation behind | any | grant; make a key; `patch` the Secret | `Ready`, new generation, report time |
-| at the generation | any | grant on a bucket newly named; past grace + 1 min from a report time, end every active key made before the one in place | unchanged |
+| absent (no status, or one that is `Waiting` or `Failed`) | there (probe 409) | nothing made | `Ready`, generation = the spec's, no report time |
+| absent | absent | grant on each bucket; make a key; `create` the Secret; on `Created` end every other active key | `Ready`, generation, report time = the key's `timeCreated` |
+| absent | written in between (409 on the real create) | end only the key just made | as the first row |
+| below the spec's | any | grant; make a key; `patch` the Secret, `create` it when the patch finds none | `Ready`, new generation, report time |
+| at the spec's | any | grant on a bucket newly named; past grace + 1 min from a report time, end every active key made before the one in place | unchanged |
+
+Another `bucket-credential` request naming the identity: checked only in the first three rows. The
+holder is the request with a credential generation in its status, else the older by
+`creationTimestamp`, then by name; the other is `Failed`: `the identity <identity> already has the
+storage credential of <namespace>/<name>`.
 
 The Secret has the label `app.kubernetes.io/managed-by: ankka-gcp`, type `Opaque`, entries
 `ANKKA_S3_ACCESS_KEY` (the key's access id) and `ANKKA_S3_SECRET_KEY`.
 
 ## `secret-access`
 
-1. The identity must exist and be the subject's own.
+1. The identity must be the subject's own (`Failed` otherwise) and exist (`Waiting` until it does).
 2. Find or make the custom roles `ankkaSecretCreator` and `ankkaSecretOwner`.
 3. `projects.getIamPolicy` (version 3); set the identity's three bindings to what `own` and `read`
    ask (research R9); `projects.setIamPolicy` with the etag. A conflict is another pass.
@@ -82,7 +92,7 @@ The Secret has the label `app.kubernetes.io/managed-by: ankka-gcp`, type `Opaque
 
 ## `wrapping-key`
 
-1. The identity must be the subject's own and exist.
+1. The identity must be the subject's own (`Failed` otherwise) and exist (`Waiting` until it does).
 2. `cryptoKeys.getIamPolicy`; add `roles/cloudkms.cryptoKeyEncrypterDecrypter` for the identity
    when missing; `cryptoKeys.setIamPolicy`. A key that does not exist is `Failed` with Google
    Cloud's reason: the provider makes no key.

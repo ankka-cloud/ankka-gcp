@@ -58,8 +58,9 @@ Needs a Google Cloud project that holds nothing else, a GKE cluster with Workloa
      sbt -Dankka.cloud.external=$KUBECONFIG 'controlPlane/testOnly *CloudProviderClusterFeatures'
    ```
 
-7. Clean the project yourself afterwards, or `scripts/nightly/sweep.sh --dry-run` then without:
-   the provider deletes nothing.
+7. Clean the project yourself afterwards: the provider deletes nothing. `scripts/nightly/sweep.sh`
+   works only in a project labelled `ankka-nightly=true` and refuses any other; never label an
+   installation's project so.
 
 ## Nightly
 

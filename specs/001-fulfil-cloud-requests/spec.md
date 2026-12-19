@@ -34,7 +34,7 @@ The people it serves:
 - Q: Google Cloud keeps ten storage credentials per cloud identity and only a deleted one stops counting. What does ending a replaced one mean? → A: Made inactive, never deleted. The tenth is "Failed" naming the limit and the cloud identity; the README tells the administrator; ankka is asked whether ending may delete.
 - Q: Where does the nightly run's cluster come from? → A: Each run makes it and removes it; the sweep also removes one an aborted run left.
 - Q: How does a "Failed" request recover when its cause is mended in the cloud account? → A: Every "Failed" request is tried again on an interval, five minutes by default, and when the provider starts.
-- Q: ankka's suite in external mode proves only the plain bucket path. How are the other kinds, named and public buckets, and an old credential being refused after the grace proven against real Google Cloud? → A: A suite of this repository's own in the nightly run writes those cloud requests by hand on the same cluster and checks Google Cloud itself; every scenario in `features/` runs against the real cloud.
+- Q: ankka's suite in external mode proves only the plain bucket path. How are the other kinds, named and public buckets, and an old credential being refused after the grace proven against real Google Cloud? → A: A suite of this repository's own in the nightly run writes those cloud requests by hand on the same cluster and checks Google Cloud itself; every scenario in `features/fulfilment/` that a real cluster and cloud account can pose runs against the real cloud; each other is named with its reason and runs against the stand-in.
 - Q: What does the README tell an administrator to grant the provider's Google identity? → A: Google's own predefined roles, one line each, and it says plainly that they are broader than the calls the provider makes; no custom role is shipped.
 - Q: Do the proposed glossary terms stand? → A: All accepted as written.
 
@@ -88,7 +88,8 @@ bucket.
 - added `features/fulfilment/bucket.feature`: a bucket request that asks something else of a bucket already made changes the bucket in place
 - added `features/fulfilment/bucket.feature`: a service's cloud identity is granted on its own bucket and on nothing else
 - added `features/fulfilment/bucket-credential.feature`: a bucket credential request is fulfilled by offering the secret once
-- added `features/fulfilment/bucket-credential.feature`: a bucket credential request whose secret is already there ends the storage credential just made
+- added `features/fulfilment/bucket-credential.feature`: a bucket credential request whose secret is already there leaves it alone
+- added `features/fulfilment/bucket-credential.feature`: a secret written while the storage credential is being made is left alone
 - added `features/fulfilment/bucket-credential.feature`: a storage credential reaches its own bucket and is refused by another service's
 - added `features/fulfilment/bucket-credential.feature`: a bucket credential request that names something not yet made says "Waiting"
 - added `features/fulfilment/bucket-credential.feature`: the cloud provider never reads a secret
@@ -292,7 +293,7 @@ Each is a scenario, or a row of an outline's examples, named above.
   ended (`rotation.feature`).
 - A service is deleted and applied again under the same name: its cloud identity and bucket are
   found and each fulfilment says "Recovered"; its secret is still there, so the storage credential
-  just made is ended and the one it had stays (`bucket-credential.feature`).
+  just made, when one was, is ended and the one it had stays (`bucket-credential.feature`).
 - Two services whose project and name join to the same text, or whose names are too long for
   Google Cloud: each is given a different bucket and a different cloud identity
   (`bucket.feature`, `identity.feature`).
@@ -392,14 +393,17 @@ Each is a scenario, or a row of an outline's examples, named above.
 - **FR-025**: A bucket credential request MUST be fulfilled by making a storage credential of the
   named cloud identity and offering it once as the named secret with the entries
   `ANKKA_S3_ACCESS_KEY` and `ANKKA_S3_SECRET_KEY`.
-- **FR-026**: When the secret was already there, what is in it MUST stay, the storage credential
-  just made MUST be ended at once, and the fulfilment MUST say "Ready" naming the secret.
+- **FR-026**: When the secret was already there, what is in it MUST stay, no storage credential
+  made for the request MUST be left working (none is made when the provider can tell beforehand
+  that the secret is there; one that was made is ended at once), and the fulfilment MUST say
+  "Ready" naming the secret.
 - **FR-027**: When the credential generation is raised the provider MUST make a new storage
   credential, write it into the same secret, say the credential generation in place and the time,
   and end every earlier storage credential of that identity no sooner than the rotation grace
   after that time, working the moment out from the fulfilment.
-- **FR-028**: A storage credential that was made and is in no secret MUST be ended at the
-  provider's next pass over its request.
+- **FR-028**: A storage credential that was made and is in no secret MUST be ended: at once when
+  no credential generation is in place for its request, and otherwise no later than the rotation
+  grace and a minute after the next storage credential is said to be in place.
 - **FR-029**: Ending a storage credential MUST make Google Cloud refuse it and MUST NOT delete it.
 - **FR-030**: When Google Cloud will make no further storage credential for a cloud identity, the
   fulfilment MUST say "Failed", naming the limit and the cloud identity.
@@ -410,7 +414,9 @@ Each is a scenario, or a row of an outline's examples, named above.
   project's database's MUST be answered "Failed" with `a backup bucket is granted only to its
   project's database`.
 - **FR-033**: A bucket credential request for a cloud identity that another bucket credential
-  request already holds MUST be answered "Failed", naming the other request.
+  request already holds MUST be answered "Failed", naming the other request. The holder is the
+  request that has a credential generation in place, or, when neither has, the older request; the
+  holder's own replacement is never refused for the other.
 - **FR-034**: A bucket credential request whose cloud identity or bucket does not exist yet MUST
   be answered "Waiting", naming what it waits for.
 
@@ -449,7 +455,8 @@ Each is a scenario, or a row of an outline's examples, named above.
   together they are owner-equivalent and broader than the calls the provider makes. The provider
   MUST fulfil every kind with those roles alone.
 - **FR-045**: A version tag, and nothing else, MUST publish one image of the provider under that
-  version; the install MUST be usable at that tag without editing an image name by hand.
+  version; the install file published with that tag MUST be usable without editing an image name
+  by hand.
 - **FR-046**: The provider MUST say it is ready only once it is watching cloud requests.
 
 **The nightly run**
@@ -457,11 +464,14 @@ Each is a scenario, or a row of an outline's examples, named above.
 - **FR-047**: A scheduled workflow MUST, each night and on demand, run ankka's cloud provider
   scenarios in their external mode, at the ankka version this repository names, against a cluster
   running the provider built from the commit under test.
-- **FR-054**: The same workflow MUST run this repository's own scenarios (`features/fulfilment/`)
-  against the same cluster and the test account, writing by hand the cloud requests ankka's
-  operator does not write yet, and checking the outcome in Google Cloud itself: a storage
-  credential refused, a secret read as a cloud identity, a key wrapped. Each of those scenarios
-  MUST also run on every pull request against a stand-in for Google Cloud that reaches nothing.
+- **FR-054**: The same workflow MUST run every scenario of `features/fulfilment/` that a real
+  cluster and cloud account can pose against the same cluster and the test account, writing by
+  hand the cloud requests ankka's operator does not write yet, and checking the outcome in Google
+  Cloud itself: a storage credential refused, a secret read as a cloud identity, a key wrapped.
+  A scenario a real cluster or account cannot pose (a kind the cluster refuses, a stop between two
+  steps, trouble made to order) MUST be named with its reason where that suite is defined. Every
+  scenario MUST also run on every pull request against a stand-in for Google Cloud that reaches
+  nothing.
 - **FR-048**: The workflow MUST sign in to Google Cloud without a stored key, and no workflow that
   a pull request starts may sign in at all.
 - **FR-049**: The workflow MUST make its cluster at the start of a run and remove it at the end,
@@ -501,8 +511,9 @@ Each is a scenario, or a row of an outline's examples, named above.
 ### Measurable Outcomes
 
 - **SC-001**: Every scenario of ankka 0.21.0's cloud provider features that its suite runs in
-  external mode, and every scenario of this repository's `features/fulfilment/`, passes against
-  this provider and real Google Cloud in the nightly run.
+  external mode, and every scenario of this repository's `features/fulfilment/` that a real
+  cluster and cloud account can pose, passes against this provider and real Google Cloud in the
+  nightly run; each scenario left out is named with its reason.
 - **SC-002**: A service that asks for a bucket on a healthy GKE installation has its bucket, its
   cloud identity and its storage credential fulfilled within two minutes of being applied.
 - **SC-003**: After a storage credential is replaced, the old one is refused by its bucket no

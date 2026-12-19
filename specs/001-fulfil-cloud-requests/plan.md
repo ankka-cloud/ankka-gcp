@@ -21,11 +21,11 @@ Decisions are in [research.md](research.md); R-numbers below refer to it.
 
 **Language/Version**: Scala 3.9.0 on JDK 21, sbt 1.13.2 (the family's line).
 
-**Primary Dependencies**: fabric8 `kubernetes-client` 7.9.1 (as ankka, R3); `google-auth-library-oauth2-http`
+**Primary Dependencies**: fabric8 `kubernetes-client` 7.9.0 (as ankka 0.21.0, R3); `google-auth-library-oauth2-http`
 for Workload Identity tokens and the JDK's `java.net.http` client for Google Cloud's REST APIs, with
 no Google service client library and no gRPC (R4); jackson (fabric8's) for JSON; logback. Build:
 sbt-native-packager, sbt-dynver, sbt-buildinfo. Test: munit, `ankka-testkit` 0.21.0 for
-`GherkinSuite` (R12), testcontainers k3s. All Apache-2.0 or MIT: nothing BSL.
+`GherkinSuite` (R13), testcontainers k3s. All Apache-2.0 or MIT: nothing BSL.
 
 **Storage**: none. The request's status, the cluster's Secrets and Google Cloud are the only state (R6).
 
@@ -52,7 +52,7 @@ Google key; nothing installation-specific in the tree; one replica.
 
 **Scale/Scope**: hundreds of services per installation (each is three or four requests and, on the
 secret backend, three bindings in the project's IAM policy: R9's bound); ten storage credentials
-per identity, ended ones counted. 54 functional requirements, 68 scenarios in 13 features.
+per identity, ended ones counted. 54 functional requirements, 70 scenarios in 13 features.
 
 ## Constitution Check
 
@@ -90,7 +90,7 @@ Re-checked after Phase 1: no violation, nothing in Complexity Tracking.
 | What between them can be late, repeated or lost | the provider's memory at a stop; a request deleted and written again with no status; a watch event delivered twice |
 | What must never happen, one line each | the storage credential that is in the Secret is ended |
 | The model, and an existing one it extends | `models/credential/credential.qnt`; extends none |
-| What it found | Two orders, both ending the credential in the Secret: (1) with the contract read literally (make, then offer, a conflict reported with a time) and (2) with a probe first but a time still reported on a Secret found there. In each, a credential made and never written, then the service deleted and applied again, makes "the newest at the report time" the wrong one. Decision R6: a fulfilment whose Secret was already there carries no report time and ends nothing. With that the invariant holds in 300,000 simulated runs of 60 steps, with or without the probe. Scenarios: `rotation.feature` "a storage credential made and never written is ended at the next pass" and `bucket-credential.feature` "a bucket credential request whose secret is already there ends the storage credential just made". |
+| What it found | Two orders, both ending the credential in the Secret: (1) with the contract read literally (make, then offer, a conflict reported with a time) and (2) with a probe first but a time still reported on a Secret found there. In each, a credential made and never written, then the service deleted and applied again, makes "the newest at the report time" the wrong one. Decision R6: a fulfilment whose Secret was already there carries no report time and ends nothing. With that, and with every other credential ended when a first offer is taken, the invariant holds in 100,000 simulated runs of 50 steps, with or without the probe. Scenarios: `rotation.feature` "a storage credential made and never written is ended at the next pass" and `bucket-credential.feature` "a bucket credential request whose secret is already there leaves it alone" and "a secret written while the storage credential is being made is left alone". |
 
 ## Project Structure
 
@@ -134,9 +134,9 @@ provider/src/test/scala/ankka/gcp/
 ├── fake/{FakeGoogleCloud,FakeCluster}.scala
 ├── plan/*Suite.scala, names/*Suite.scala, contract/ContractShapeSuite.scala
 ├── features/{World,OfflineWorld,CloudWorld,Steps}.scala
-├── features/{FulfilmentFeatures,FulfilmentCloudFeatures,InstallFeatures}.scala
+├── features/{FulfilmentFeatures,FulfilmentCloudFeatures,InstallFeatures,NightlyFeatures}.scala
 ├── cluster/ProviderClusterSuite.scala   # k3s, under the shipped grant, with the fake Google Cloud
-└── install/{InstallSuite,RolesSuite,NoDeleteSuite}.scala
+└── install/{InstallSuite,RolesSuite,NoDeleteSuite,SweepSuite}.scala
 kustomization/components/provider/{kustomization.yaml,deployment.yaml,serviceaccount.yaml}
 models/{package.json,check.py,credential/credential.qnt}
 scripts/contract-sync.sh

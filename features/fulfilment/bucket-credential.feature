@@ -1,8 +1,9 @@
 Feature: A storage credential written once
   A bucket credential request asks for a credential by which one cloud identity reaches its
   buckets, written into a named secret. The cloud provider makes a storage credential and offers
-  the secret once. If the secret was already there, what is in it stays and the storage credential
-  just made is ended. The cloud provider never reads a secret, the one it wrote included.
+  the secret once. If the secret was already there, what is in it stays and no storage credential
+  made for the cloud request is left working. The cloud provider never reads a secret, the one it
+  wrote included.
 
   Background:
     Given an installation whose cloud provider is "gcp"
@@ -17,9 +18,17 @@ Feature: A storage credential written once
     And the fulfilment says "Ready" and names the secret "reports-cloud-storage"
     And the fulfilment says that credential generation "1" is in place, and when
 
-  Scenario: a bucket credential request whose secret is already there ends the storage credential just made
+  Scenario: a bucket credential request whose secret is already there leaves it alone
     Given a bucket credential request for "reports" naming the secret "reports-cloud-storage"
     And the secret "reports-cloud-storage" already exists
+    When the cloud provider fulfils the cloud request
+    Then no storage credential made for the cloud request is left working
+    And the fulfilment says "Ready" and names the secret "reports-cloud-storage"
+    And the storage credential in the secret is the one it held before
+
+  Scenario: a secret written while the storage credential is being made is left alone
+    Given a bucket credential request for "reports" naming the secret "reports-cloud-storage"
+    And the secret "reports-cloud-storage" is written by another while the cloud provider is making the storage credential
     When the cloud provider fulfils the cloud request
     Then the cloud provider ends the storage credential it had just made
     And the fulfilment says "Ready" and names the secret "reports-cloud-storage"
