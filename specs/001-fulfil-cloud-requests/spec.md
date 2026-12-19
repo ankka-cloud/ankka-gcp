@@ -26,6 +26,18 @@ The people it serves:
 - **The maintainers**, who learn each night whether the provider still passes the scenarios ankka
   holds every provider to, against a real cloud account.
 
+## Clarifications
+
+### Session 2026-12-19
+
+- Q: ankka 0.21.0's page lets a bucket request carry a name and whether it is public, and a bucket credential name several buckets; a provider may answer those "Failed". Does this spec fulfil them? → A: All of 0.21.0: named buckets, public buckets and one credential over several are in scope. A content delivery network's address stays a later spec.
+- Q: Google Cloud keeps ten storage credentials per cloud identity and only a deleted one stops counting. What does ending a replaced one mean? → A: Made inactive, never deleted. The tenth is "Failed" naming the limit and the cloud identity; the README tells the administrator; ankka is asked whether ending may delete.
+- Q: Where does the nightly run's cluster come from? → A: Each run makes it and removes it; the sweep also removes one an aborted run left.
+- Q: How does a "Failed" request recover when its cause is mended in the cloud account? → A: Every "Failed" request is tried again on an interval, five minutes by default, and when the provider starts.
+- Q: ankka's suite in external mode proves only the plain bucket path. How are the other kinds, named and public buckets, and an old credential being refused after the grace proven against real Google Cloud? → A: A suite of this repository's own in the nightly run writes those cloud requests by hand on the same cluster and checks Google Cloud itself; every scenario in `features/` runs against the real cloud.
+- Q: What does the README tell an administrator to grant the provider's Google identity? → A: Google's own predefined roles, one line each, and it says plainly that they are broader than the calls the provider makes; no custom role is shipped.
+- Q: Do the proposed glossary terms stand? → A: All accepted as written.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A service is given its bucket in Google Cloud Storage (Priority: P1)
@@ -241,7 +253,9 @@ install and the running workload finds no Google key.
 Every night, and when a maintainer asks, a workflow builds the provider from the main branch,
 makes a GKE cluster in the dedicated test account, installs ankka's cloud provider component and
 the provider on it, and runs ankka's own cloud provider scenarios against them, at the ankka
-version this repository names. It signs in to Google Cloud without any stored key. Because the
+version this repository names, and then this repository's own scenarios for what ankka's do not
+reach: the kinds its operator does not write yet, named and public buckets, and an old storage
+credential refused once its grace has passed. It signs in to Google Cloud without any stored key. Because the
 provider deletes nothing, the workflow first sweeps what earlier runs left in the test account,
 and removes its cluster when it ends. The test account's name is a repository variable and
 appears nowhere in the tree. A pull request never runs it.
@@ -256,6 +270,7 @@ take, and a search of the repository for the account's name finds nothing.
 **Acceptance Scenarios** *(each names a scenario in a living feature; none is written here)*:
 
 - added `features/nightly/nightly.feature`: the nightly run holds the cloud provider to ankka's scenarios at the ankka version it implements
+- added `features/nightly/nightly.feature`: the nightly run holds the cloud provider to this repository's own scenarios in Google Cloud itself
 - added `features/nightly/nightly.feature`: the nightly run signs in to Google Cloud with no stored key
 - added `features/nightly/nightly.feature`: the nightly run sweeps what earlier runs left before it starts
 - added `features/nightly/nightly.feature`: the sweep takes only what a nightly run made
@@ -429,8 +444,10 @@ Each is a scenario, or a row of an outline's examples, named above.
 - **FR-043**: The install MUST add only the provider's workload in the component's namespace and
   the binding of the component's ServiceAccount to the provider's Google identity; it MUST add or
   widen no grant in the cluster.
-- **FR-044**: The README MUST list every Google Cloud role the provider needs, what each is for,
-  and the steps that grant them; the provider MUST fulfil every kind with those roles alone.
+- **FR-044**: The README MUST list every Google Cloud role the provider needs, each one of Google
+  Cloud's own predefined roles, what each is for, and the steps that grant them; it MUST say that
+  together they are owner-equivalent and broader than the calls the provider makes. The provider
+  MUST fulfil every kind with those roles alone.
 - **FR-045**: A version tag, and nothing else, MUST publish one image of the provider under that
   version; the install MUST be usable at that tag without editing an image name by hand.
 - **FR-046**: The provider MUST say it is ready only once it is watching cloud requests.
@@ -440,6 +457,11 @@ Each is a scenario, or a row of an outline's examples, named above.
 - **FR-047**: A scheduled workflow MUST, each night and on demand, run ankka's cloud provider
   scenarios in their external mode, at the ankka version this repository names, against a cluster
   running the provider built from the commit under test.
+- **FR-054**: The same workflow MUST run this repository's own scenarios (`features/fulfilment/`)
+  against the same cluster and the test account, writing by hand the cloud requests ankka's
+  operator does not write yet, and checking the outcome in Google Cloud itself: a storage
+  credential refused, a secret read as a cloud identity, a key wrapped. Each of those scenarios
+  MUST also run on every pull request against a stand-in for Google Cloud that reaches nothing.
 - **FR-048**: The workflow MUST sign in to Google Cloud without a stored key, and no workflow that
   a pull request starts may sign in at all.
 - **FR-049**: The workflow MUST make its cluster at the start of a run and remove it at the end,
@@ -479,8 +501,8 @@ Each is a scenario, or a row of an outline's examples, named above.
 ### Measurable Outcomes
 
 - **SC-001**: Every scenario of ankka 0.21.0's cloud provider features that its suite runs in
-  external mode passes against this provider in the nightly run, with none failing on seven
-  consecutive nights before the first release.
+  external mode, and every scenario of this repository's `features/fulfilment/`, passes against
+  this provider and real Google Cloud in the nightly run.
 - **SC-002**: A service that asks for a bucket on a healthy GKE installation has its bucket, its
   cloud identity and its storage credential fulfilled within two minutes of being applied.
 - **SC-003**: After a storage credential is replaced, the old one is refused by its bucket no

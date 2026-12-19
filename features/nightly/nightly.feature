@@ -14,6 +14,13 @@ Feature: The nightly run against a real cloud account
     And it fails when any scenario fails
     And it reports each scenario that passed, failed or was not run
 
+  Scenario: the nightly run holds the cloud provider to this repository's own scenarios in Google Cloud itself
+    Given the cloud provider built from the commit under test
+    And the platform's cloud provider scenarios have run
+    When the nightly run goes on
+    Then it runs every scenario of this repository about a fulfilment against that cloud provider in the test account
+    And each outcome is checked in Google Cloud itself, not in what the cloud provider said
+
   Scenario: the nightly run signs in to Google Cloud with no stored key
     When the nightly run signs in to Google Cloud
     Then it signs in as the identity the repository's variables name, by proving which repository and branch it runs for
