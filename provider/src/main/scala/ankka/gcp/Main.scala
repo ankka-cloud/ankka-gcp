@@ -7,6 +7,7 @@ import io.fabric8.kubernetes.client.KubernetesClientBuilder
 import org.slf4j.LoggerFactory
 
 import java.time.Instant
+import scala.util.control.NonFatal
 
 object Main:
 
@@ -40,4 +41,10 @@ object Main:
           settings.rotationGrace,
           settings.retryInterval
         )
-        provider.start()
+        // Whatever keeps it from watching, a process that goes on without is one nothing restarts: its
+        // health server answers, and no worker ever died. Gone, the Deployment tries again.
+        try provider.start()
+        catch
+          case NonFatal(e) =>
+            log.error("stopping: the requests cannot be watched: {}", e.getMessage)
+            sys.exit(1)

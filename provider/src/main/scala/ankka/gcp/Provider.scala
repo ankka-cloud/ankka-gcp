@@ -21,11 +21,13 @@ final class Provider(cluster: Cluster, executor: Executor, clock: () => Instant)
   @volatile private var watching = false
   @volatile private var stopping = false
 
-  private var watch: Option[AutoCloseable] = None
-  private var worker: Option[Thread]       = None
+  @volatile private var watch: Option[Cluster.Watch] = None
+  private var worker: Option[Thread]                 = None
 
-  /** Whether the worker runs, or is still to be started. */
-  def alive: Boolean = stopping || worker.forall(_.isAlive)
+  /**
+   * Whether the worker runs and the watch still tells it of requests, or both are to be started.
+   */
+  def alive: Boolean = stopping || (worker.forall(_.isAlive) && watch.forall(_.running))
 
   /** Told of every request there is, and watching. */
   def ready: Boolean = watching
