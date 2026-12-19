@@ -1,0 +1,12 @@
+<configuration>
+  <!-- One line per event. Nothing the provider logs holds a value of a secret. -->
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX, UTC} %-5level %logger{20} %msg%n%ex{short}</pattern>
+    </encoder>
+  </appender>
+  <logger name="ankka.gcp" level="INFO"/>
+  <root level="WARN">
+    <appender-ref ref="STDOUT"/>
+  </root>
+</configuration>

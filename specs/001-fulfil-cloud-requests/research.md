@@ -427,7 +427,15 @@ this build finds.
 
 ## Found during implementation
 
-*(the build writes here)*
+- **The definition is a symbolic link in ankka's operator resources** (T004): `git show` at that path
+  prints the link's target. `contract-sync.sh` follows it.
+- **Verify 2, the testkit** (T002): `ankka-testkit` 0.21.0 resolves from `maven.ankka.cloud` in test
+  scope. 220 jars on the test classpath, none of Akka's and none under a BSL licence. `grpc-api` is
+  there through `google-auth-library`'s tracing dependency; nothing calls it.
+- **Verify 10, versions** (T001, T002): sbt-native-packager 1.13.0, sbt-dynver 5.2.0, sbt-buildinfo
+  0.14.0, google-auth-library-oauth2-http 1.61.0.
+- **The credential model is searched exhaustively** (T006): `asPlanned` and `withoutProbe` hold in
+  every reachable state at their bounds (TLC), not only in simulation.
 
 ## Measurements
 

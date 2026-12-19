@@ -8,6 +8,9 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -15,11 +18,33 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - id: ankka
+        run: echo "tag=v$(sed -n 's/^ *val ankka *= *"\(.*\)"$/\1/p' project/Dependencies.scala)" >> "$GITHUB_OUTPUT"
+      # ankka at the release whose contract this provider implements, for the check that contract/
+      # is that release's own files. Inside the workspace, where checkout may write.
+      - uses: actions/checkout@v7
+        with:
+          repository: ankka-cloud/ankka
+          ref: ${{ steps.ankka.outputs.tag }}
+          path: target/ankka
+      - run: scripts/contract-sync.sh --check
+        env:
+          ANKKA_CHECKOUT: target/ankka
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
           cache: sbt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: models/package-lock.json
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: extractions/setup-just@v4
+      - run: just check
+      - run: npm ci --prefix models
+      - run: python3 models/check.py
       - uses: sbt/setup-sbt@v1
       - uses: ./.github/actions/maven-central-mirror
       - run: sbt scalafmtCheckAll scalafmtSbtCheck compile test
