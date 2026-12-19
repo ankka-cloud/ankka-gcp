@@ -21,11 +21,13 @@ gh run watch
 
 ## What names the project
 
-Nothing in this repository. The workflow reads nine repository variables, keeps their values out of
-its log, and fails if a tracked file holds one. There is no secret: it proves to Google Cloud which
-repository and branch it runs for, and holds no key.
+Nothing in this repository. Nine values are held on it, at Settings > Secrets and variables > Actions:
+the region and the zone as variables, and the seven that name the project as secrets. **None is a
+credential**: the run proves to Google Cloud which repository and branch it is for, and holds no key.
+They are secrets because the run's log is public, and GitHub hides only a secret from its first line on.
+The run fails if a tracked file holds one.
 
-| Variable | Names |
+| Name | Says |
 |---|---|
 | `NIGHTLY_ACCOUNT` | the project's id |
 | `NIGHTLY_ACCOUNT_NUMBER` | its number |
@@ -58,7 +60,7 @@ and service account a provider made there. What it makes:
 | `ankka-gcp`, a service account | what the provider runs as, with the README's roles and no other |
 | your own right to act as the project's service accounts | running the suites from your own machine |
 | `nightly`, an image registry; `nightly/wrapping`, a Cloud KMS key | the image under test; the wrapping key. A key can never be deleted, so it is made once |
-| the nine variables | what the workflow reads |
+| the nine values | what the workflow reads |
 
 The provider's binding to its ServiceAccount in the cluster waits for the project's first cluster,
 which makes the workload pool it names: `install.sh` makes sure of it on every run.

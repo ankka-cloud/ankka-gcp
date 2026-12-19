@@ -19,6 +19,7 @@ class MainSuite extends munit.FunSuite:
     )
     val environment = builder.environment
     environment.asScala.keys.toVector.filter(_.startsWith("KUBE")).foreach(environment.remove)
+    environment.remove("GOOGLE_APPLICATION_CREDENTIALS")
     environment.putAll(
       Map(
         "ANKKA_CLOUD_PROVIDER" -> "gcp",

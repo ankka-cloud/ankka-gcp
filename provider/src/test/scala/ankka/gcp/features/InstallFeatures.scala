@@ -70,6 +70,9 @@ class InstallFeatures extends GherkinSuite("../features/install"):
     val builder =
       ProcessBuilder(jvm, "-cp", sys.props("java.class.path"), "ankka.gcp.Main")
         .redirectErrorStream(true)
+    // Not the suite's own: the nightly run is signed in to Google Cloud, and the provider refuses to
+    // start with what that sets before it looks at anything else.
+    builder.environment.remove("GOOGLE_APPLICATION_CREDENTIALS")
     builder.environment.putAll(variables.asJava)
     val process = builder.start()
     output = String(process.getInputStream.readAllBytes())
