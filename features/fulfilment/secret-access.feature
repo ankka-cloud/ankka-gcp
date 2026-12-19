@@ -39,8 +39,14 @@ Feature: What a cloud identity may do to which secrets
     And "payments", acting as its cloud identity, is refused when it reads the secret "p_shop_checkout__STRIPE_uKEY"
     And "payments" still owns the secrets under "s_shop_payments_"
 
-  Scenario: a secret access request for a cloud identity the cloud account does not hold says "Failed"
-    Given a secret access request for "ledger" that names a cloud identity the cloud account does not hold
+  Scenario: a secret access request for a cloud identity not made for its subject says "Failed"
+    Given a secret access request for "ledger" that names the cloud identity of the service "cart" of "shop"
     When the cloud provider fulfils the cloud request
     Then the fulfilment says "Failed"
     And the detail names the cloud identity
+
+  Scenario: a secret access request whose own cloud identity is not made yet says "Waiting"
+    Given a secret access request for "ledger" whose cloud identity does not exist yet
+    When the cloud provider fulfils the cloud request
+    Then the fulfilment says "Waiting"
+    And the detail names what the cloud provider waits on

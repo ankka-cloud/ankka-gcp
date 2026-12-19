@@ -182,7 +182,8 @@ entries' values within a minute.
 - added `features/fulfilment/secret-access.feature`: a cloud identity reads the secrets under the prefixes it is given to read, and can do nothing else to them
 - added `features/fulfilment/secret-access.feature`: a cloud identity is refused a secret under any other prefix, and cannot list secrets
 - added `features/fulfilment/secret-access.feature`: a secret access request that names fewer prefixes takes the others away
-- added `features/fulfilment/secret-access.feature`: a secret access request for a cloud identity the cloud account does not hold says "Failed"
+- added `features/fulfilment/secret-access.feature`: a secret access request for a cloud identity not made for its subject says "Failed"
+- added `features/fulfilment/secret-access.feature`: a secret access request whose own cloud identity is not made yet says "Waiting"
 - added `features/fulfilment/secret-sync.feature`: a secret sync request writes each entry's value into the named secret
 - added `features/fulfilment/secret-sync.feature`: a secret sync request whose secret is already there writes the entries into it
 - added `features/fulfilment/secret-sync.feature`: a raised entry generation is kept in step within one minute, and the fulfilment says which
@@ -335,7 +336,9 @@ Each is a scenario, or a row of an outline's examples, named above.
   to the same request.
 - **FR-006**: A request whose cloud account or location differs from where its thing was made
   MUST be answered "Failed" with `made in another account or location`; the provider MUST never
-  move or remake anything.
+  move or remake anything, and the fulfilment MUST go on saying where the thing was made. The
+  cloud account is compared for every kind; the location only for a bucket, the one kind made in
+  a location.
 - **FR-007**: A request of a kind the provider does not implement MUST be answered "Failed" with
   `kind <kind> is not implemented by <provider and version>`.
 - **FR-008**: A request Google Cloud refuses MUST be answered "Failed" with Google Cloud's reason,
@@ -402,8 +405,9 @@ Each is a scenario, or a row of an outline's examples, named above.
   and end every earlier storage credential of that identity no sooner than the rotation grace
   after that time, working the moment out from the fulfilment.
 - **FR-028**: A storage credential that was made and is in no secret MUST be ended: at once when
-  no credential generation is in place for its request, and otherwise no later than the rotation
-  grace and a minute after the next storage credential is said to be in place.
+  its request's first offer of the secret is taken, and otherwise (a credential generation is in
+  place, or the secret was found already there) no later than the rotation grace and a minute
+  after the next storage credential is said to be in place.
 - **FR-029**: Ending a storage credential MUST make Google Cloud refuse it and MUST NOT delete it.
 - **FR-030**: When Google Cloud will make no further storage credential for a cloud identity, the
   fulfilment MUST say "Failed", naming the limit and the cloud identity.

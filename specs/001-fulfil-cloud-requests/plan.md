@@ -52,7 +52,7 @@ Google key; nothing installation-specific in the tree; one replica.
 
 **Scale/Scope**: hundreds of services per installation (each is three or four requests and, on the
 secret backend, three bindings in the project's IAM policy: R9's bound); ten storage credentials
-per identity, ended ones counted. 54 functional requirements, 70 scenarios in 13 features.
+per identity, ended ones counted. 54 functional requirements, 71 scenarios in 13 features.
 
 ## Constitution Check
 
@@ -117,7 +117,7 @@ build.sbt, project/                      # + native-packager, dynver, buildinfo;
 contract/                                # vendored from ankka at v<V.ankka>, never edited
 ├── SOURCE                               # the tag and each file's sha256
 ├── cloudresource.yaml
-└── cloud-provider/{namespace,rbac,settings}.yaml
+└── cloud-provider/{kustomization,namespace,rbac,settings}.yaml
 provider/src/main/scala/ankka/gcp/
 ├── Main.scala                           # settings, ports, the loop, health; refuses a key file
 ├── Settings.scala                       # ANKKA_CLOUD_* and ANKKA_GCP_*
@@ -139,8 +139,8 @@ provider/src/test/scala/ankka/gcp/
 └── install/{InstallSuite,RolesSuite,NoDeleteSuite,SweepSuite}.scala
 kustomization/components/provider/{kustomization.yaml,deployment.yaml,serviceaccount.yaml}
 models/{package.json,check.py,credential/credential.qnt}
-scripts/contract-sync.sh
-scripts/nightly/{sweep.sh,cluster-up.sh,cluster-down.sh,install.sh,tree-names-nothing.sh}
+scripts/{contract-sync.sh,release-file.sh}
+scripts/nightly/{sweep.sh,roles-check.sh,cluster-up.sh,cluster-down.sh,install.sh,tree-names-nothing.sh}
 .github/workflows/{ci.yml,release.yml,nightly.yml}
 .github/workflows-check.py               # what no workflow may do: a key, a sign-in on a pull request
 features/, GLOSSARY.md                   # written by the design

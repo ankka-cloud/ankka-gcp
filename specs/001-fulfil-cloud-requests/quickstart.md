@@ -50,7 +50,9 @@ Needs a Google Cloud project that holds nothing else, a GKE cluster with Workloa
    kubectl get cres -A        # Kind, Provider, Phase: Ready
    ```
 
-5. The whole suite: `sbt -Dankka.gcp.external=$KUBECONFIG 'provider/testOnly *FulfilmentCloudFeatures'`.
+5. The whole suite: `sbt -Dankka.gcp.external=$KUBECONFIG -Dankka.gcp.run=<a short name of your own> 'provider/testOnly *FulfilmentCloudFeatures'`
+   (`ankka.gcp.run` stands in for the workflow's run number in the names the suite makes; without
+   it the suite uses the minute it started).
 6. ankka's suite, from an ankka checkout at the tag:
 
    ```bash

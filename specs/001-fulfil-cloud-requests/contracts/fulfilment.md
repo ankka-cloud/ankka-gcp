@@ -11,10 +11,10 @@ Names are in [names.md](names.md); the pass and its failures in research R12.
 | Another provider's request | untouched: no status, no call |
 | Done at this generation | nothing, unless a credential's grace is owed |
 | Fresh read | the request is read from the API server at the start of every pass |
-| The answer | one status write, after an acknowledged `Waiting` `making <thing>` when an identity or bucket observed absent is about to be made (research R12): `observedGeneration`, `phase`, `detail`, `account` = the settings', `location` = the request's `location` or the settings', `providerVersion` = `ankka-gcp <version>`, `outputs` |
+| The answer | one status write, after an acknowledged `Waiting` `making <thing>` when an identity or bucket observed absent is about to be made (research R12): `observedGeneration`, `phase`, `detail`, `account` = the settings' and `location` = the request's `location` or the settings' when the thing is first made or found (the first `Ready` or `Recovered`), both carried forward unchanged on every later write except that a bucket's `location` follows the request on a `Ready` write, `providerVersion` = `ankka-gcp <version>`, `outputs` |
 | Unknown kind | `Failed`: `kind <kind> is not implemented by ankka-gcp <version>` |
-| Moved | judged before "done", for a request whose status carries the thing's output: a status `account` that is not the settings', for every kind; a status `location` that is not the one asked, for a `bucket` only: `Failed`: `made in another account or location` |
-| `Waiting` and `Failed` writes | carry forward `credentialGeneration`, `credentialReportedAt`, `recovered` and `outputs` |
+| Moved | judged before "done" and before anything is observed, for a request whose status has ever said `Ready` or `Recovered` (it carries `account`): a status `account` that is not the settings', for every kind; a status `location` that is not the one asked, for a `bucket` only: `Failed`: `made in another account or location` |
+| `Waiting` and `Failed` writes | carry forward `account`, `location`, `credentialGeneration`, `credentialReportedAt`, `recovered` and `outputs`; so a moved request's `Failed` keeps where the thing was made, every retry is judged moved again in the same words, and nothing is observed or made |
 | `Recovered` or `Ready` | a thing found is `Recovered` when the status has neither its output nor a detail beginning `making `; otherwise `Ready` |
 | Google Cloud refuses | `Failed`: Google Cloud's `error.message`; tried again every retry interval |
 | Google Cloud cannot answer now | `Waiting`: `waiting on <what>`; again after 2, 4, 8 s, then backoff 5 s to 2 min |
@@ -31,7 +31,7 @@ Names are in [names.md](names.md); the pass and its failures in research R12.
    `serviceAccount:<account>.svc.id.goog[<namespace>/<serviceAccount>]` when missing.
 3. For each fulfilled `bucket` request of the same subject in the namespace: grant
    `roles/storage.objectUser` on its bucket when missing.
-4. `Ready` (`Recovered` when the account was there and the request had no status), outputs
+4. `Ready` or `Recovered` by the rule above (Every kind), outputs
    `identity` = the email, `serviceAccountAnnotations` = `iam.gke.io/gcp-service-account=<email>`.
 
 ## `bucket`

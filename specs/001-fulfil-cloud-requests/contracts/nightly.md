@@ -81,28 +81,36 @@ derives every expected name from the mapped subject. It checks in Google Cloud i
 | a stop between two steps | offline only; nightly the provider's pod is deleted once mid-suite, by the workflow's identity, and every request still ends `Ready` |
 | the provider runs as its workload identity and holds no Google key (`install.feature`) | the audit log's principal for the run's calls is `NIGHTLY_PROVIDER_IDENTITY`; the pod has no key volume or variable; the image's files hold no service account key |
 
-Scenarios of `features/fulfilment/` a real cluster or account cannot pose, named with these
-reasons in `FulfilmentCloudFeatures.ranOutside` and run offline only:
+Scenarios of `features/fulfilment/` a real cluster or account cannot pose. Every one runs offline
+in `FulfilmentFeatures`. A whole scenario is left out through `FulfilmentCloudFeatures.ranElsewhere`,
+keyed by its exact title, with the value `FulfilmentFeatures (offline): <why>`; one row of an
+outline, whose rows share a title, by `assume(!external, <why>)` in the step that poses it, as
+ankka's suite does. The suite prints both lists, which is what the nightly's summary shows.
 
-| Scenario | Why |
-|---|---|
-| a kind the provider does not know (`database`) | the CRD's enum refuses the request at the API server |
-| the cloud account `acme-other` row of the moved outline | needs the provider restarted under other settings, in another account |
-| a stale copy of a request | the informer cannot be made to deliver one |
-| the stop-between-two-steps outline | the real process cannot be stopped at a named step |
-| the trouble outline, and Google Cloud's refusals made to order | real trouble cannot be scripted |
-| a bucket name held outside the account | needs a second account |
-| a storage credential made and never written | a stop at a named step |
-| the cloud provider never reads a secret | proved by the call record, and under k3s by the grant |
-| acknowledged before anything else | an ordering inside one pass, not visible from outside |
-| a secret written while the storage credential is being made | a race that cannot be made to order |
-| the tenth storage credential | would leave ten keys on an identity every night; the limit's error is verified once by hand (research, verify 3) |
+| Scenario (exact title; row) | How | Why |
+|---|---|---|
+| a fulfilment is acknowledged before it says anything else | `ranElsewhere` | an ordering inside one pass, not visible from outside |
+| a cloud request is judged as the cluster holds it now, not as it was when it was seen | `ranElsewhere` | the informer cannot be made to deliver a stale copy |
+| a cloud request of a kind the cloud provider does not know says "Failed" and names the kind | `ranElsewhere` | the CRD's enum refuses the request at the API server |
+| a cloud request whose cloud account or location is no longer where its thing was made says "Failed"; row `the cloud account "acme-other"` | `assume` | needs the provider restarted under settings naming a second account |
+| a cloud request that Google Cloud refuses says "Failed" with Google Cloud's reason and nothing secret; row `the cloud provider lacks a role the README lists` | `assume` | taking a role from the provider's identity would fail every scenario beside it |
+| a cloud request that Google Cloud cannot answer for now says "Waiting" and is tried again; every row | `ranElsewhere` | real trouble cannot be made to order |
+| a cloud request that said "Failed" is tried again, and is fulfilled once its cause is mended | `ranElsewhere` | a refusal made and mended to order |
+| the cloud provider that stops between two steps ends in the same place when it starts again; every row | `ranElsewhere` | the real process cannot be stopped at a named step |
+| a storage credential made and never written is ended at the next pass | `ranElsewhere` | a stop at a named step |
+| a bucket whose name another customer of Google Cloud holds is refused, never adopted | `ranElsewhere` | needs a second account |
+| the cloud provider never reads a secret | `ranElsewhere` | proved by the call record, and under k3s by the grant |
+| a secret written while the storage credential is being made is left alone | `ranElsewhere` | a race that cannot be made to order |
+
+Everything else is posed, the limit of ten included: the step "already has ten storage
+credentials" makes the missing keys with the runner's own credentials and makes them inactive,
+and the sweep removes them with their service account the next night.
 
 ## What the test account holds before the first run
 
 Made once by an administrator, as `docs/nightly.md` describes, none of it named in the tree: the
 APIs on; the project's label `ankka-nightly=true`; the federation pool and provider, admitting this repository's `main` branch and its
 manual dispatches; the workflow's identity with the roles to make and remove clusters, push
-images, impersonate the service accounts the provider makes, read the audit log, and sweep; the
+images, impersonate the service accounts the provider makes, make and deactivate their HMAC keys, read the audit log, and sweep; the
 provider's identity with the README's roles and its Workload Identity binding; the registry; the
 key ring and key.

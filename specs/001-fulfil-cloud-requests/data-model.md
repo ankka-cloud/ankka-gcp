@@ -23,8 +23,10 @@ Rules:
 - A status is written whole, in one write, with `observedGeneration` = the generation decided on.
 - `recovered` once true stays true for later generations of the same request.
 - `detail` never holds a value, a key's secret or a token.
-- A `Waiting` or `Failed` write carries forward `credentialGeneration`, `credentialReportedAt`,
-  `recovered` and `outputs` from the status it replaces.
+- `account` and `location` are set at the first `Ready` or `Recovered` and say where the thing
+  was made from then on; a status without them has never been fulfilled.
+- A `Waiting` or `Failed` write carries forward `account`, `location`, `credentialGeneration`,
+  `credentialReportedAt`, `recovered` and `outputs` from the status it replaces.
 - A detail that begins `making ` says the provider saw the thing absent and set out to make it;
   it is kept as a prefix until the request is `Ready`.
 
@@ -111,9 +113,9 @@ made ──offered and taken, or written──▶ in place ──a newer one rep
 ```
 
 Which one is in place is never stored: it is the newest made at or before the status's
-`credentialReportedAt`, and unknown when the status has none. "Ended at once" for a key never
-written holds when no credential generation is in place; with one in place it is ended with the
-next rotation's grace (FR-028).
+`credentialReportedAt`, and unknown when the status has none. A key never written is ended at once
+when its request's first offer is taken; with a credential generation in place, or when the
+Secret was found already there, it is ended with the next rotation's grace (FR-028).
 
 ## What the provider marks as its own
 

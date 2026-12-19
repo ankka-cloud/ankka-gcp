@@ -89,7 +89,7 @@ is in the Secret must follow from the status and Google Cloud's list. Modelled i
 The three cases are keyed on `status.credentialGeneration`, never on whether a status exists: a
 request answered `Waiting` (FR-034) or `Failed` (the limit) has a status and may have no
 credential generation in place. Every `Waiting` or `Failed` write carries forward the status's
-`credentialGeneration`, `credentialReportedAt`, `recovered` and `outputs` unchanged, so what is in
+`account`, `location`, `credentialGeneration`, `credentialReportedAt`, `recovered` and `outputs` unchanged, so what is in
 place and when is never lost to a failure.
 
 1. *No credential generation in the status.* Probe: `create` the Secret with `dryRun=All`. A 409
@@ -112,7 +112,7 @@ place and when is never lost to a failure.
    `<identity> already has ten storage credentials, ended ones counted; an administrator removes
    ended ones before another can be issued`.
 6. *One request per identity.* The check is made only for a request with no credential
-   generation in its status, before making a key: the provider lists the cluster's
+   generation in its status, before the probe: the provider lists the cluster's
    `bucket-credential` requests, and when another names the same identity the holder is the one
    with a credential generation in its status, or, when neither has one, the one with the older
    `creationTimestamp` and then the lesser name. A request that is not the holder is `Failed`
@@ -167,7 +167,7 @@ location as the region. The page written for Google Cloud is followed (spec, Ass
 difference is in `notes/ankka-requests.md`.
 
 A bucket found under the name: `buckets.get` answering our project's number is ours (`Recovered`
-when the request had no status); another project's number, or a 403, is held outside (`Failed`
+or `Ready` by R12's rule); another project's number, or a 403, is held outside (`Failed`
 naming the bucket). Buckets are labelled `ankka-managed-by=ankka-gcp`, `ankka-project`,
 `ankka-service`, `ankka-purpose`, which is also how the sweep tells what a provider made.
 
@@ -269,8 +269,11 @@ first, and nothing waits. The bucket's pass takes the identity as there when Goo
 it or when the subject's `identity` request in the cluster is `Ready` or `Recovered`, so a read
 that lags the account's creation does not lose the grant.
 
-**"Another account or location"**: judged before "done", for every request whose status carries
-the thing's output. The account is compared for every kind: a status whose `account` is not the
+**"Another account or location"**: judged before "done" and before anything is observed, for every
+request whose status has ever said `Ready` or `Recovered`. A status's `account` and `location`
+are set at that first answer and carried forward on every later write, so the `Failed` written
+here keeps where the thing was made: every retry, and a restart, judges the request moved again
+in the same words, and nothing is observed or made in the other account. The account is compared for every kind: a status whose `account` is not the
 settings' is `Failed` with the contract's words. The location is compared for a `bucket` only,
 the one kind that is made somewhere: a status whose `location` is not the request's (or the
 settings' when the request names none), or a bucket found whose location is not the one asked.
@@ -322,13 +325,15 @@ labelled `ankka-nightly`; buckets labelled `ankka-managed-by=ankka-gcp` and thei
 service accounts whose id starts `ak-` and whose description starts `ankka-gcp ` (their HMAC keys
 go with them); secrets labelled by the suite; the members of those accounts in the project's and
 the test key's IAM policies; images older than a week. It touches nothing without one of those
-marks.
+marks, and refuses to run at all in a project that is not `NIGHTLY_ACCOUNT` or lacks the label
+`ankka-nightly=true`. A step beside it (`roles-check.sh`) holds the README's roles to the
+permissions `RolesSuite` assumes.
 
 **What the test account must hold before the first run** (made once by an administrator, described
 in `docs/nightly.md`, named only by variables): the Workload Identity pool and provider admitting
 this repository's `main` and dispatches; the workflow's identity and its roles; the provider's
 Google service account with the README's roles; an Artifact Registry repository; a KMS key ring
-and key (a key cannot be deleted, so it is made once).
+and key (a key cannot be deleted, so it is made once); the project's label `ankka-nightly=true`.
 
 **Unknown, and the first task of the story**: ankka says it "only exercises the mode by hand". What
 its suite needs of an external cluster beyond the CRDs and the component (the PKI stack the k3s
@@ -341,8 +346,9 @@ never a patch to ankka's suite in the workflow.
 **Decision**: `release.yml` on a `v*` tag refuses a dirty tree or a version that is not the tag's,
 builds with sbt-native-packager (`eclipse-temurin:21-jre`, amd64 and arm64 by buildx as ankka's
 `ANKKA_IMAGE_PLATFORMS`), pushes `ghcr.io/ankka-cloud/ankka-gcp:<version>`, checks the package is
-publicly pullable, renders `kustomization/components/provider` with that image into
-`ankka-gcp-<version>.yaml` and attaches it to the GitHub release. The component in the tree names
+publicly pullable, renders the test overlay, keeps the Deployment and the annotated ServiceAccount
+with that image as `ankka-gcp-<version>.yaml` (`scripts/release-file.sh`) and attaches it to the
+GitHub release. The component in the tree names
 `ankka-gcp:0.0.0`; an overlay sets `images` as ankka's cloud overlay does for ankka's own. The
 version is sbt-dynver's and reaches the process through sbt-buildinfo as `providerVersion`
 `ankka-gcp <version>`.
@@ -374,8 +380,10 @@ another; a provider that probes mints nothing on a conflict, and reports no time
 key can take a minute to work and a deactivated one three to stop, so "in place" and "ended" are
 not instants; seeding the account from a Secret needs a read no provider has; a credential made
 and never written is ended with the next rotation's grace, not "at the next pass", when one is
-already in place; a `Failed` or `Waiting` request is looked at again at a generation already
-acknowledged, where the contract says such a request "is done"; an `identity` named by a
+already in place or when the Secret was found already there (it works until then and counts
+toward the ten); a `Failed` or `Waiting` request is looked at again at a generation already
+acknowledged, and a `Ready` one is answered `Failed` at its generation when the settings name
+another account, where the contract says such a request "is done"; an `identity` named by a
 `bucket-credential` or `secret-access` request must be its subject's own; one `bucket-credential`
 request per identity; `public` on a backup bucket is `Failed`; `secrets.md` says a service reaches
 Secret Manager with no Google service account, and this provider makes one per subject;
