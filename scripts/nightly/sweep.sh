@@ -64,8 +64,10 @@ remove() {
     secret) gcloud secrets delete "$name" --quiet ;;
     image) gcloud artifacts docker images delete "$name" --delete-tags --quiet ;;
   esac >"$listed/said.$$" 2>&1 && return 0
-  # Google Cloud goes on listing for a while what an earlier sweep removed.
-  grep -qiE 'already deleted|not found|does not exist|NOT_FOUND|HTTPError 404' "$listed/said.$$" && return 0
+  # Google Cloud goes on listing for a while what an earlier sweep removed. A policy is not a thing
+  # that goes: one refused because a member of it does not exist was not set.
+  [ "$what" != members ] &&
+    grep -qiE 'already deleted|not found|does not exist|NOT_FOUND|HTTPError 404' "$listed/said.$$" && return 0
   echo "could not remove a $what:" >&2
   cat "$listed/said.$$" >&2
   return 1

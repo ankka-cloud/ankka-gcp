@@ -155,9 +155,18 @@ class SweepSuite extends munit.FunSuite:
   }
 
   test("what is gone already is swept; what cannot be removed fails the sweep, and says so") {
-    val (gone, _, said) = swept("echo 'HTTPError 400: Key is already deleted.' >&2; exit 1")
+    val (gone, _, said) = swept(
+      """case "$*" in *set-iam-policy*) ;; *) echo 'HTTPError 400: Key is already deleted.' >&2; exit 1 ;; esac"""
+    )
     assertEquals(gone, 0, said)
     val (refused, _, why) = swept("echo 'PERMISSION_DENIED' >&2; exit 1")
     assertNotEquals(refused, 0)
     assert(why.contains("PERMISSION_DENIED"), why)
+  }
+
+  test("a policy that is not set is not a thing that is gone") {
+    val refusal         = "echo 'INVALID_ARGUMENT: Service account x does not exist.' >&2; exit 1"
+    val (exit, _, said) = swept(s"""case "$$*" in *set-iam-policy*) $refusal ;; esac""")
+    assertNotEquals(exit, 0, said)
+    assert(said.contains("could not remove a members"), said)
   }
