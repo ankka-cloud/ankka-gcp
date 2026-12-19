@@ -106,8 +106,8 @@ final class RestGoogleCloud(
         case 404  => Right(BucketRead.Absent)
         case code =>
           Wire.error(Call.GetBucket, code, response.body) match
-            case GoogleError.Refused(_) if code == 403 => Right(BucketRead.Forbidden)
-            case other                                 => Left(other)
+            case GoogleError.Refused(reason) if code == 403 => Right(BucketRead.Forbidden(reason))
+            case other                                      => Left(other)
     }
 
   def createBucket(name: String, settings: BucketSettings): Answer[Unit] =

@@ -64,7 +64,7 @@ object Ask:
             .find(_.text == purposeText)
             .toRight("purpose is not service or backup")
           versioning <- p.boolean("versioning")
-          softDelete <- p.number("softDeleteDays")
+          softDelete <- p.matching("softDeleteDays", Days, "a number of days")
           key        <- p.optional("kmsKey", KmsKey, "a Cloud KMS key's full name")
           prefix     <- p.optional("namePrefix", BucketPart, "a bucket name's prefix")
           noncurrent <- p.optional("noncurrentVersionDays", Days, "a number of days")

@@ -82,8 +82,12 @@ object BucketPlan:
     )
 
     observed.bucket match
-      case BucketSeen.HeldOutside =>
-        Plan.say(answering.failed(s"the bucket name $name is held outside this account"))
+      case BucketSeen.HeldOutside(reason) =>
+        Plan.say(
+          answering.failed(
+            s"the bucket name $name is held outside this account${BucketSeen.because(reason)}"
+          )
+        )
 
       case BucketSeen.Absent =>
         Decision(

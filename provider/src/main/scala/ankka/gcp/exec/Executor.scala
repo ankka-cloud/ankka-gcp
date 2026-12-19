@@ -1,10 +1,10 @@
 package ankka.gcp.exec
 
 import ankka.gcp.Settings
-import ankka.gcp.cluster.Cluster
+import ankka.gcp.cluster.{Cluster, ClusterError}
 import ankka.gcp.contract.*
 import ankka.gcp.google.GoogleCloud.BucketRead
-import ankka.gcp.google.{GoogleCloud, GoogleError}
+import ankka.gcp.google.{GoogleCloud, GoogleError, SecretBytes}
 import ankka.gcp.names.{IdentityNames, Roles}
 import ankka.gcp.plan.*
 import ankka.gcp.plan.Answering.Judgement
@@ -39,11 +39,21 @@ final class Executor(
           case Judgement.Answer(status) => say(request, status)
           case Judgement.Look(ask)      =>
             observe(request, ask).fold(
-              error => say(request, sayOf(request, error)),
+              error => failing(request, error),
               observed => carryOut(request, Plan.decide(request, settings, observed, clock()))
             )
 
   // ── looking ───────────────────────────────────────────────────────────────
+
+  /**
+   * An error while nothing but an ending is owed is nobody's answer: the credential is in place as
+   * it was said to be, and saying less would hold a service back for Google Cloud's trouble.
+   */
+  private def failing(request: CloudRequest, error: GoogleError): Next =
+    if request.done then
+      log.warn("{} has a credential still to end: {}", request.ref, error)
+      Next.Soon
+    else say(request, sayOf(request, error))
 
   private lazy val number = Remembered(() => google.projectNumber())
 
@@ -57,17 +67,21 @@ final class Executor(
         val workload = IdentityNames.workload(settings.account, request.namespace, serviceAccount)
         for
           account <- google.serviceAccount(own)
-          bound   <- account match
-            case None    => Right(false)
-            case Some(_) =>
-              google.serviceAccountPolicy(own).map(_.grants(Roles.WorkloadIdentityUser, workload))
+          policy  <- account match
+            case None    => Right(Policy("", Vector.empty))
+            case Some(_) => google.serviceAccountPolicy(own)
           ungranted <- each(bucketsOf(request)) { bucket =>
             google.bucketPolicy(bucket) match
               // Removed by an administrator since: the bucket's own request says so.
               case Left(GoogleError.NotFound(_)) => Right(None)
               case read => read.map(p => Option.when(!p.grants(Roles.ObjectUser, member))(bucket))
           }
-        yield Observed.Identity(account, bound, ungranted.flatten)
+        yield Observed.Identity(
+          account,
+          bound = policy.grants(Roles.WorkloadIdentityUser, workload),
+          others = workloadsOf(policy).filterNot(_ == workload),
+          ungranted.flatten
+        )
 
       case ask: Ask.Bucket =>
         for
@@ -91,14 +105,20 @@ final class Executor(
         val inPlace = request.status.exists(_.credentialGeneration.isDefined)
         for
           there <- google.serviceAccount(identity).map(_.isDefined)
-          seen  <- each(buckets)(name => bucket(name).map(name -> _))
-          keys  <- if there then google.storageKeys(identity) else Right(Vector.empty)
+          // Only an ending is owed of one already answered, and that asks nothing of its buckets.
+          seen <-
+            if request.done then Right(Vector.empty)
+            else each(buckets)(name => bucket(name).map(name -> _))
+          keys        <- if there then google.storageKeys(identity) else Right(Vector.empty)
+          secretThere <-
+            if inPlace then Right(false)
+            else asked(cluster.secretThere(request.namespace, secretName))
         yield Observed.Credential(
           identityThere = there,
           buckets = seen,
           keys = keys,
           others = if inPlace then Vector.empty else others(request, identity),
-          secretThere = !inPlace && cluster.secretThere(request.namespace, secretName)
+          secretThere = secretThere
         )
 
       case Ask.SecretAccess(identity, _, _) =>
@@ -122,13 +142,19 @@ final class Executor(
           policy.grants(Roles.EncrypterDecrypter, IdentityNames.member(identity))
         )
 
+  private def workloadsOf(policy: Policy): Vector[String] =
+    policy.bindings
+      .filter(_.role == Roles.WorkloadIdentityUser)
+      .flatMap(_.members)
+      .filter(_.startsWith(IdentityNames.workloads(settings.account)))
+
   private def bucket(name: String): Answer[BucketSeen] =
     google.bucket(name).flatMap {
       case BucketRead.Absent            => Right(BucketSeen.Absent)
-      case BucketRead.Forbidden         => Right(BucketSeen.HeldOutside)
+      case BucketRead.Forbidden(reason) => Right(BucketSeen.HeldOutside(Some(reason)))
       case BucketRead.Held(owner, held) =>
         number().flatMap { ours =>
-          if owner != ours then Right(BucketSeen.HeldOutside)
+          if owner != ours then Right(BucketSeen.HeldOutside(None))
           else google.bucketPolicy(name).map(BucketSeen.Ours(held, _))
         }
     }
@@ -185,7 +211,7 @@ final class Executor(
             // that the next pass finds it as what it is.
             case Left(error: GoogleError.AlreadyExists) if makes(action) =>
               say(now.copy(status = request.status), sayOf(request, error))
-            case Left(error)   => say(now, sayOf(now, error))
+            case Left(error)   => failing(now, error)
             case Right(result) => go(now, rest, result.orElse(issued))
         case Nil =>
           (decision.report, issued) match
@@ -207,7 +233,11 @@ final class Executor(
         google.createServiceAccount(id, description).map(_ => None)
       case Action.BindServiceAccount(email, member) =>
         change(google.serviceAccountPolicy(email), google.setServiceAccountPolicy(email, _))(
-          _.granting(Roles.WorkloadIdentityUser, member)
+          policy =>
+            workloadsOf(policy)
+              .filterNot(_ == member)
+              .foldLeft(policy)(_.revoking(Roles.WorkloadIdentityUser, _))
+              .granting(Roles.WorkloadIdentityUser, member)
         )
 
       case Action.MakeBucket(name, wanted)   => google.createBucket(name, wanted).map(_ => None)
@@ -236,7 +266,8 @@ final class Executor(
   // model:start place
   /**
    * Make a storage credential and put it in the Secret. Its secret is held here, between Google
-   * Cloud's answer and the one write, and nowhere else.
+   * Cloud's answer and the one write, and nowhere else. One the API server refuses to write is in
+   * no Secret and is ended; one it may have written, though it did not say so, is not.
    */
   private def issue(
       namespace: String,
@@ -245,48 +276,64 @@ final class Executor(
       how: Issue,
       held: Int
   ): Answer[Issued] =
-    google.createStorageKey(identity).left.map(limited(identity, held)).flatMap { made =>
-      val entries = Map(
-        AccessKeyEntry -> ankka.gcp.google.SecretBytes.of(made.key.id),
-        SecretKeyEntry -> made.secret
-      )
-      how match
-        case Issue.Offer(endOnCreated) =>
-          cluster.createSecret(namespace, secretName, entries) match
-            case Cluster.Created.Created =>
-              end(endOnCreated).map(_ => Issued.Placed(made.key.madeAt))
-            case Cluster.Created.Exists =>
-              end(Vector(made.key.id)).map(_ => Issued.AlreadyThere)
-        case Issue.Replace =>
-          replace(namespace, secretName, entries)
-          Right(Issued.Placed(made.key.madeAt))
-    }
+    for
+      _    <- admitted(namespace, secretName, how)
+      made <- google.createStorageKey(identity).left.map(limited(identity, held))
+      entries = Map(AccessKeyEntry -> SecretBytes.of(made.key.id), SecretKeyEntry -> made.secret)
+      placed <- asked(how match
+        case Issue.Offer(_) => cluster.createSecret(namespace, secretName, entries)
+        case Issue.Replace  => replace(namespace, secretName, entries)).left.map { refusal =>
+        end(Vector(made.key.id)): Unit
+        refusal
+      }
+      issued <- (how, placed) match
+        case (Issue.Offer(_), Cluster.Created.Exists) =>
+          end(Vector(made.key.id)).map(_ => Issued.AlreadyThere)
+        case (Issue.Offer(endOnCreated), Cluster.Created.Created) =>
+          end(endOnCreated).map(_ => Issued.Placed(made.key.madeAt))
+        case (Issue.Replace, _) => Right(Issued.Placed(made.key.madeAt))
+    yield issued
   // model:end place
 
   /**
-   * Written until it is known to be: every pass that gives up here has spent one of the ten
-   * credentials an identity may have, and writing the same one again changes nothing. A `create` is
+   * Whether the Secret would take a replacement, asked before one is made: each made and not
+   * written is one of the ten an identity may have.
+   */
+  private def admitted(namespace: String, secretName: String, how: Issue): Answer[Unit] = how match
+    case Issue.Offer(_) => Right(())
+    case Issue.Replace  =>
+      asked(cluster.tryPatch(namespace, secretName, Set(AccessKeyEntry, SecretKeyEntry)))
+
+  /**
+   * What the API server refuses is the request's answer; what it could not do is another pass's.
+   */
+  private def asked[A](call: => A): Answer[A] =
+    try Right(call)
+    catch case e: ClusterError if e.refused => Left(GoogleError.Refused(e.getMessage))
+
+  /**
+   * Written until it is known to be: writing the same one again changes nothing. A `create` is
    * never tried twice, since a conflict with its own first try would end what is in the Secret.
    */
   private def replace(
       namespace: String,
       secretName: String,
-      entries: Map[String, ankka.gcp.google.SecretBytes]
-  ): Unit =
+      entries: Map[String, SecretBytes]
+  ): Cluster.Created =
     @annotation.tailrec
-    def go(left: Int): Unit =
+    def go(left: Int): Cluster.Created =
       val written =
         try
-          cluster.patchSecret(namespace, secretName, entries.view.mapValues(Some(_)).toMap) match
-            case Cluster.Patched.Patched => ()
-            case Cluster.Patched.Absent  =>
-              cluster.createSecret(namespace, secretName, entries): Unit
-          None
-        catch case e: ankka.gcp.cluster.ClusterError => Some(e)
+          Right(
+            cluster.patchSecret(namespace, secretName, entries.view.mapValues(Some(_)).toMap) match
+              case Cluster.Patched.Patched => Cluster.Created.Created
+              case Cluster.Patched.Absent  => cluster.createSecret(namespace, secretName, entries)
+          )
+        catch case e: ClusterError => Left(e)
       written match
-        case None                => ()
-        case Some(_) if left > 1 => go(left - 1)
-        case Some(e)             => throw e
+        case Right(done)                       => done
+        case Left(e) if left > 1 && !e.refused => go(left - 1)
+        case Left(e)                           => throw e
     go(3)
 
   private def end(ids: Vector[String]): Answer[Unit] =
@@ -302,12 +349,15 @@ final class Executor(
       secretName: String,
       entries: Vector[(String, String)]
   ): Answer[Unit] =
-    each(entries)((entry, id) => google.secretValue(id).map(entry -> _)).map { values =>
+    each(entries)((entry, id) => google.secretValue(id).map(entry -> _)).flatMap { values =>
       val present = values.collect { case (entry, Some(value)) => entry -> value }.toMap
-      cluster.createSecret(namespace, secretName, present) match
-        case Cluster.Created.Created => ()
-        case Cluster.Created.Exists  =>
-          cluster.patchSecret(namespace, secretName, values.toMap): Unit
+      def offer() = cluster.createSecret(namespace, secretName, present)
+      asked {
+        if offer() == Cluster.Created.Exists &&
+          cluster.patchSecret(namespace, secretName, values.toMap) == Cluster.Patched.Absent &&
+          offer() == Cluster.Created.Exists
+        then throw ClusterError(s"keeping the Secret $namespace/$secretName in step", 409)
+      }
     }
 
   /**

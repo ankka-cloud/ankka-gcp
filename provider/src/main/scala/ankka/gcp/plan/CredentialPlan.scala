@@ -37,7 +37,8 @@ object CredentialPlan:
         Answering.BackupRefused
       case (name, BucketSeen.Ours(held, _)) if !BucketPlan.madeFor(held.labels, subject) =>
         s"the bucket $name was not made for this subject"
-      case (name, BucketSeen.HeldOutside) => s"the bucket $name was not made for this subject"
+      case (name, BucketSeen.HeldOutside(reason)) =>
+        s"the bucket $name was not made for this subject${BucketSeen.because(reason)}"
     }
     val missing =
       if !observed.identityThere then Some(s"the identity ${ask.identity}")
@@ -48,10 +49,15 @@ object CredentialPlan:
       case (name, BucketSeen.Ours(_, policy)) if !policy.grants(Roles.ObjectUser, member) =>
         Action.GrantOnBucket(name, Roles.ObjectUser, member)
     }
+    def ended = endedBy(request, settings, observed.keys, now) match
+      case Vector() => Vector.empty
+      case ids      => Vector(Action.EndCredentials(ids))
     def issue(how: Issue) =
       Action.IssueCredential(ask.identity, ask.secretName, how, observed.keys.size)
 
-    if refused.isDefined then Plan.say(answering.failed(refused.get))
+    // Answered as it is asked: what is left is to end what came before, and to say nothing new.
+    if request.done then Decision(ended, Report.Nothing)
+    else if refused.isDefined then Plan.say(answering.failed(refused.get))
     else if missing.isDefined then Plan.say(answering.waiting(missing.get))
     else if holder.isDefined then
       Plan.say(
@@ -82,13 +88,12 @@ object CredentialPlan:
         case Some(generation) if generation < wanted =>
           val replaced = (at: Instant) =>
             ready.copy(credentialGeneration = Some(wanted), credentialReportedAt = Some(at))
-          Decision(granting :+ issue(Issue.Replace), Report.OnIssue(replaced, ready))
-        case Some(_) =>
-          val ended = endedBy(request, settings, observed.keys, now)
+          // What the one in place replaced ends at its own grace, whether or not another can be made.
           Decision(
-            granting ++ Option.when(ended.nonEmpty)(Action.EndCredentials(ended)),
-            if request.done then Report.Nothing else Report.Say(ready)
+            (granting ++ ended) :+ issue(Issue.Replace),
+            Report.OnIssue(replaced, ready)
           )
+        case Some(_) => Decision(granting ++ ended, Report.Say(ready))
       // model:end issue
 
   // model:start ended

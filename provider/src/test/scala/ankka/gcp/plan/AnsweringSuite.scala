@@ -169,7 +169,7 @@ class AnsweringSuite extends munit.FunSuite:
     )
     assertEquals(
       detail(bucketRequest(Map("softDeleteDays" -> "a week"))),
-      "softDeleteDays is not a number"
+      "softDeleteDays is not a number of days"
     )
     assertEquals(
       detail(credentialRequest(buckets = "bucket" -> "")),

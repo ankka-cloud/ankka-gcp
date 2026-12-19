@@ -80,27 +80,36 @@ final class Fabric8Cluster(client: KubernetesClient) extends Cluster:
       namespace: String,
       name: String,
       entries: Map[String, Option[SecretBytes]]
+  ): Patched = patch(namespace, name, entries, dryRun = false)
+
+  def tryPatch(namespace: String, name: String, entries: Set[String]): Unit =
+    // A value the Secret does not hold, or nothing would change and nothing would be refused.
+    val value = SecretBytes.of(java.util.UUID.randomUUID().toString)
+    patch(namespace, name, entries.map(_ -> Some(value)).toMap, dryRun = true): Unit
+
+  private def patch(
+      namespace: String,
+      name: String,
+      entries: Map[String, Option[SecretBytes]],
+      dryRun: Boolean
   ): Patched =
     asking(s"patching the Secret $namespace/$name") {
       // `data`, not `stringData`: a null there takes an entry out, and here it would do nothing.
       val data = java.util.HashMap[String, String]()
       entries.foreach((entry, value) => data.put(entry, value.fold(null)(encoded)))
+      val secret = client.secrets().inNamespace(namespace).withName(name)
+      // With an object, which is sent as it is. With a text, fabric8 reads the Secret first, and the
+      // grant has no such verb.
+      val context = PatchContext.of(PatchType.JSON_MERGE)
+      val body    = new SecretBuilder().withData(data).build()
       try
-        client
-          .secrets()
-          .inNamespace(namespace)
-          .withName(name)
-          // With an object, which is sent as it is. With a text, fabric8 reads the Secret first, and the
-          // grant has no such verb.
-          .patch(
-            PatchContext.of(PatchType.JSON_MERGE),
-            new SecretBuilder().withData(data).build()
-          ): Unit
+        if dryRun then secret.dryRun().patch(context, body): Unit
+        else secret.patch(context, body): Unit
         Patched.Patched
       catch case e: KubernetesClientException if e.getCode == 404 => Patched.Absent
     }
 
-  def watch(changed: Ref => Unit): AutoCloseable =
+  def watch(changed: Ref => Unit): Watch =
     def refOf(r: GenericKubernetesResource) = Ref(r.getMetadata.getNamespace, r.getMetadata.getName)
     val handler                             = new ResourceEventHandler[GenericKubernetesResource]:
       def onAdd(r: GenericKubernetesResource): Unit = changed(refOf(r))
@@ -116,7 +125,9 @@ final class Fabric8Cluster(client: KubernetesClient) extends Cluster:
     val informer = resources.inAnyNamespace().runnableInformer(0L)
     informer.addEventHandler(handler)
     informer.start().toCompletableFuture.get(60, TimeUnit.SECONDS): Unit
-    () => informer.close()
+    new Watch:
+      def running: Boolean = informer.isRunning
+      def close(): Unit    = informer.close()
 
   private def encoded(value: SecretBytes): String = Base64.getEncoder.encodeToString(value.bytes)
 

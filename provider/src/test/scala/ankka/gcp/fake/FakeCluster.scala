@@ -93,9 +93,14 @@ final class FakeCluster(clock: Clock) extends Cluster:
         afterWrite()
         Patched.Patched
 
-  def watch(changed: Ref => Unit): AutoCloseable =
+  def tryPatch(namespace: String, name: String, entries: Set[String]): Unit =
+    secretCalls += "patch" -> name
+
+  def watch(changed: Ref => Unit): Watch =
     watcher = Some(changed)
     held.keys.toVector.foreach(changed)
-    () => watcher = None
+    new Watch:
+      def running: Boolean = watcher.isDefined
+      def close(): Unit    = watcher = None
 
   private def text(value: SecretBytes): String = String(value.bytes, UTF_8)

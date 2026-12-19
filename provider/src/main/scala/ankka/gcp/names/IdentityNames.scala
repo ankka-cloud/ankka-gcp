@@ -36,7 +36,10 @@ object IdentityNames:
 
   /** A policy's name for whoever runs as a Kubernetes ServiceAccount of this account's clusters. */
   def workload(account: String, namespace: String, serviceAccount: String): String =
-    s"serviceAccount:$account.svc.id.goog[$namespace/$serviceAccount]"
+    s"${workloads(account)}$namespace/$serviceAccount]"
+
+  /** What every such name of this account's clusters starts with. */
+  def workloads(account: String): String = s"serviceAccount:$account.svc.id.goog["
 
   /** The annotation GKE reads the binding from. */
   val Annotation: String = "iam.gke.io/gcp-service-account"

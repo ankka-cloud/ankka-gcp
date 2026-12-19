@@ -11,6 +11,8 @@ enum Action:
   case Acknowledge(status: Status)
 
   case MakeIdentity(id: String, description: String)
+
+  /** Let one workload act as the account, and no other of this account's clusters. */
   case BindServiceAccount(email: String, member: String)
 
   case MakeBucket(name: String, settings: BucketSettings)

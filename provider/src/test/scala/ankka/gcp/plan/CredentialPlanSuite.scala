@@ -94,7 +94,7 @@ class CredentialPlanSuite extends munit.FunSuite:
 
   test("a bucket made for another subject, or by nobody known, is refused") {
     val other = bucket(Subject("shop", "cart"))
-    for seen <- Vector(other, BucketSeen.HeldOutside) do
+    for seen <- Vector(other, BucketSeen.HeldOutside(None)) do
       val decision = decide(credentialRequest(), held.copy(buckets = Vector(bucketName -> seen)))
       assertEquals(decision.actions, Vector.empty)
       assertEquals(

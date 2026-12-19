@@ -32,10 +32,16 @@ trait Cluster:
   ): Cluster.Patched
 
   /**
+   * Meet what a patch of these entries would meet, and write nothing: a `ClusterError` when the API
+   * server would refuse it. A Secret that is not there refuses nothing.
+   */
+  def tryPatch(namespace: String, name: String, entries: Set[String]): Unit
+
+  /**
    * Tell `changed` of every request there is and of each that is written or asks something else
    * from then on. Returns once those there are have been told of.
    */
-  def watch(changed: Ref => Unit): AutoCloseable
+  def watch(changed: Ref => Unit): Cluster.Watch
 
 object Cluster:
   enum Created:
@@ -44,11 +50,17 @@ object Cluster:
   enum Patched:
     case Patched, Absent
 
+  trait Watch extends AutoCloseable:
+    /** Whether it still tells of anything: a watch that ended for good tells of nothing. */
+    def running: Boolean
+
   /** What a Secret this provider makes is labelled with. */
   val ManagedBy: (String, String) = "app.kubernetes.io/managed-by" -> "ankka-gcp"
 
 /**
  * The API server did not do what was asked. Says what was asked and the code, never what was sent.
  */
-final class ClusterError(what: String, code: Int)
-    extends RuntimeException(s"$what: the API server answered $code")
+final class ClusterError(what: String, val code: Int)
+    extends RuntimeException(s"$what: the API server answered $code"):
+  /** It will not, whoever asks again; otherwise it may have done it, or may yet. */
+  def refused: Boolean = code / 100 == 4 && code != 408 && code != 429

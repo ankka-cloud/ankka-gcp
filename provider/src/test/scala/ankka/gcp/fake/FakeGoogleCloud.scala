@@ -148,8 +148,9 @@ final class FakeGoogleCloud(val account: String, clock: Clock) extends GoogleClo
   def bucket(name: String): Answer[BucketRead] =
     answer(Call.GetBucket, name)(Right(buckets.get(name) match
       case None                         => BucketRead.Absent
-      case Some(b) if b.owner != number => BucketRead.Forbidden
-      case Some(b)                      => BucketRead.Held(b.owner, b.settings)))
+      case Some(b) if b.owner != number =>
+        BucketRead.Forbidden(s"ankka-gcp does not have storage.buckets.get access to $name.")
+      case Some(b) => BucketRead.Held(b.owner, b.settings)))
 
   private def refused(settings: BucketSettings): Option[GoogleError] =
     if !Places(settings.location) then

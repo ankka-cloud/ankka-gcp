@@ -53,8 +53,8 @@ object GoogleCloud:
   enum BucketRead:
     case Absent
 
-    /** Google Cloud will not say more of it to this project's provider. */
-    case Forbidden
+    /** Google Cloud will not say more of it to this project's provider, and why. */
+    case Forbidden(reason: String)
     case Held(projectNumber: Long, settings: BucketSettings)
 
   /** A storage credential and, this once, its secret. */

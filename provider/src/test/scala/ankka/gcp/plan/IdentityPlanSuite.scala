@@ -18,8 +18,10 @@ class IdentityPlanSuite extends munit.FunSuite:
     email,
     s"serviceAccount:acme-test.svc.id.goog[$namespace/reports]"
   )
-  private val absent: Observed.Identity = new Observed.Identity(None, false, Vector.empty)
-  private val held: Observed.Identity   = new Observed.Identity(Some(ours), true, Vector.empty)
+  private val absent: Observed.Identity =
+    new Observed.Identity(None, false, Vector.empty, Vector.empty)
+  private val held: Observed.Identity =
+    new Observed.Identity(Some(ours), true, Vector.empty, Vector.empty)
 
   test("an account that is not there is said to be in the making, made and bound") {
     val decision = decide(r(), absent)
@@ -50,7 +52,8 @@ class IdentityPlanSuite extends munit.FunSuite:
 
   test("an account held for another subject is refused, and nothing is done to it") {
     val other    = ours.copy(description = "someone's")
-    val decision = decide(r(), new Observed.Identity(Some(other), false, Vector.empty))
+    val decision =
+      decide(r(), new Observed.Identity(Some(other), false, Vector.empty, Vector.empty))
     assertEquals(decision.actions, Vector.empty)
     assertEquals(said(decision).phase, Some(Phase.Failed))
     assert(said(decision).detail.get.contains(IdentityNames.id(reports)))
@@ -58,6 +61,7 @@ class IdentityPlanSuite extends munit.FunSuite:
 
   test("the binding and the buckets already made are granted when they are missing") {
     assertEquals(decide(r(), held.copy(bound = false)).actions, Vector(binding))
+    assertEquals(decide(r(), held.copy(others = Vector("another"))).actions, Vector(binding))
     assertEquals(
       decide(r(), held.copy(ungranted = Vector("b"))).actions,
       Vector(Action.GrantOnBucket("b", Roles.ObjectUser, memberOf(reports)))

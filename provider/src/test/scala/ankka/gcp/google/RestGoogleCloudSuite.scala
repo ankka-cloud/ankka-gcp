@@ -135,7 +135,7 @@ class RestGoogleCloudSuite extends munit.FunSuite:
     assertEquals(Told(refusal(404, "Not Found")).google.bucket("b"), Right(BucketRead.Absent))
     assertEquals(
       Told(refusal(403, "no access to the bucket")).google.bucket("b"),
-      Right(BucketRead.Forbidden)
+      Right(BucketRead.Forbidden("no access to the bucket"))
     )
     assert(Told(refusal(403, "slow down", reason = "rateLimitExceeded")).google.bucket("b").isLeft)
   }

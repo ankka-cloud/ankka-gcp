@@ -201,6 +201,29 @@ class ProviderClusterSuite extends munit.FunSuite:
     assertEquals(admin.secrets().inNamespace(namespace).withName("never-made").get(), null)
   }
 
+  test("a patch that is only tried changes nothing, and is refused where a patch would be") {
+    val cluster = Fabric8Cluster(own)
+    val before  = secret(stored)
+    cluster.tryPatch(namespace, stored, before.keySet)
+    assertEquals(secret(stored), before)
+    cluster.tryPatch(namespace, "never-made", before.keySet)
+
+    admin
+      .secrets()
+      .inNamespace(namespace)
+      .resource(
+        new SecretBuilder()
+          .withMetadata(new ObjectMetaBuilder().withName("sealed").withNamespace(namespace).build())
+          .withImmutable(true)
+          .withData(java.util.Map.of("A", Base64.getEncoder.encodeToString("kept".getBytes)))
+          .build()
+      )
+      .create(): Unit
+    val refusal = intercept[ClusterError](cluster.tryPatch(namespace, "sealed", Set("A")))
+    assertEquals(refusal.code, 422)
+    assert(refusal.refused)
+  }
+
   test("requests deleted and written again are recovered, and the Secret keeps its credential") {
     val before = secret(stored)
     val keys   = google.keys.size

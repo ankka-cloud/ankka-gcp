@@ -21,9 +21,9 @@
 // provider's and Google Cloud's clocks are one); the limit of ten; several buckets under one
 // credential (a grant, no storage credential made); a second provider (the install runs one).
 //
-// mirrors: issue in provider/src/main/scala/ankka/gcp/plan/CredentialPlan.scala 88d33531c9ae
+// mirrors: issue in provider/src/main/scala/ankka/gcp/plan/CredentialPlan.scala 58fe1538ffbe
 // mirrors: ended in provider/src/main/scala/ankka/gcp/plan/CredentialPlan.scala ccc01c8c9794
-// mirrors: place in provider/src/main/scala/ankka/gcp/exec/Executor.scala d93bd6b26973
+// mirrors: place in provider/src/main/scala/ankka/gcp/exec/Executor.scala aaf40dff5ca8
 //
 // check: asContractReads violates secretNeverEnded
 // check: probeWithTime violates secretNeverEnded
@@ -158,6 +158,16 @@ module credential {
     },
   }
 
+  // Executor: the API server refuses to write it, so it is in no secret and is ended. Nothing is said
+  // of it but why.
+  action unwritten = all {
+    doing == "offer" or doing == "replace",
+    creds' = creds.replaceAt(held, { made: creds[held].made, working: false }),
+    doing' = "idle", held' = -1,
+    wanted' = wanted, asked' = asked, inPlace' = inPlace, reportedAt' = reportedAt,
+    secret' = secret, now' = now,
+  }
+
   // Executor: an offer was taken, so every other storage credential is in no secret and is ended.
   action endOthers = all {
     doing == "taken",
@@ -194,7 +204,7 @@ module credential {
   }
 
   action step = any {
-    raise, delete, apply, stop, tick, found, make, write, endOthers, report, refused, endEarlier,
+    raise, delete, apply, stop, tick, found, make, write, unwritten, endOthers, report, refused, endEarlier,
   }
 
   // rotation.feature and bucket-credential.feature: the storage credential in the secret works.

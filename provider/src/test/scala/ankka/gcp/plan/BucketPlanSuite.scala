@@ -95,11 +95,18 @@ class BucketPlanSuite extends munit.FunSuite:
   }
 
   test("a name held outside the account is refused by name, and nothing is granted on it") {
-    val decision = decide(bucketRequest(), BucketSeen.HeldOutside)
+    val decision = decide(bucketRequest(), BucketSeen.HeldOutside(None))
     assertEquals(decision.actions, Vector.empty)
     assertEquals(
       said(decision).detail,
       Some(s"the bucket name $bucketName is held outside this account")
+    )
+    // A role the provider lacks is refused in the same way, and only the reason tells.
+    assertEquals(
+      said(decide(bucketRequest(), BucketSeen.HeldOutside(Some("no storage.buckets.get")))).detail,
+      Some(
+        s"the bucket name $bucketName is held outside this account (Google Cloud says: no storage.buckets.get)"
+      )
     )
   }
 

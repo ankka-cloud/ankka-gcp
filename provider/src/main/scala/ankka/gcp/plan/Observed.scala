@@ -12,10 +12,17 @@ enum Observed:
   /**
    * @param bound
    *   whether the request's ServiceAccount may act as the account
+   * @param others
+   *   whoever else of this account's clusters may act as it, as members of its policy
    * @param ungranted
    *   the subject's buckets already made that the identity is not granted on
    */
-  case Identity(account: Option[ServiceAccount], bound: Boolean, ungranted: Vector[String])
+  case Identity(
+      account: Option[ServiceAccount],
+      bound: Boolean,
+      others: Vector[String],
+      ungranted: Vector[String]
+  )
 
   /** @param keyAgent when the request names a key, who encrypts with it and whether it may */
   case Bucket(bucket: BucketSeen, identityThere: Boolean, keyAgent: Option[KeyAgent])
@@ -51,8 +58,19 @@ final case class ServiceAccount(email: String, description: String)
 /** A bucket as Google Cloud answers for its name. */
 enum BucketSeen:
   case Absent
-  case HeldOutside
+
+  /**
+   * Another project's, or one this provider may not look at, in which case Google Cloud's reason.
+   */
+  case HeldOutside(reason: Option[String])
   case Ours(settings: BucketSettings, policy: Policy)
+
+object BucketSeen:
+  /**
+   * Google Cloud's reason after the provider's own words: a role the provider lacks is refused as
+   * another customer's bucket is, and only the reason tells them apart.
+   */
+  def because(reason: Option[String]): String = reason.fold("")(r => s" (Google Cloud says: $r)")
 
 /**
  * Everything the provider sets of a bucket, in Google Cloud's terms.

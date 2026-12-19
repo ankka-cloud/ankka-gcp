@@ -35,7 +35,7 @@ object IdentityPlan:
               .map(Action.Acknowledge(_))
               .toVector :+
               Action.MakeIdentity(id, description)
-        val binding = Option.when(!observed.bound)(
+        val binding = Option.when(!observed.bound || observed.others.nonEmpty)(
           Action.BindServiceAccount(
             email,
             IdentityNames.workload(settings.account, request.namespace, ask.serviceAccount)

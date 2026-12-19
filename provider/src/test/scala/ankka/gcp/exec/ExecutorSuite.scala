@@ -16,6 +16,15 @@ class ExecutorSuite extends munit.FunSuite:
   final class Flaky(held: FakeCluster) extends Cluster:
     export held.{createSecret, request, requests, secretThere, watch, writeStatus}
     var failing: Int = 0
+
+    /** What a patch is answered, and whether only once it is meant. */
+    var refusing: Option[Int]                                                 = None
+    var onlyWhenMeant: Boolean                                                = false
+    def tryPatch(namespace: String, name: String, entries: Set[String]): Unit =
+      if !onlyWhenMeant then
+        refusing.foreach(code => throw ClusterError("patching the Secret", code))
+      held.tryPatch(namespace, name, entries)
+    var beforePatch: () => Unit = () => ()
     def patchSecret(
         namespace: String,
         name: String,
@@ -24,6 +33,8 @@ class ExecutorSuite extends munit.FunSuite:
       if failing > 0 then
         failing -= 1
         throw ClusterError("patching", 503)
+      refusing.foreach(code => throw ClusterError("patching the Secret", code))
+      beforePatch()
       held.patchSecret(namespace, name, entries)
 
   private class Here:
@@ -253,4 +264,104 @@ class ExecutorSuite extends munit.FunSuite:
     pass(identity)
     assertEquals(status(identity).phase, Some(Phase.Failed))
     assertEquals(google.accounts(email).policy.bindings, Vector.empty)
+  }
+
+  // ── what an outage, or a refusal that lasts, must not do ──────────────────
+
+  test("a credential long in place is left as it is when Google Cloud cannot be asked about it") {
+    val here = Here()
+    import here.*
+    ready()
+    pass(credentialRequest())
+    val before = status(credentialRequest())
+    clock.pass(java.time.Duration.ofDays(2))
+    for trouble <- Vector(
+        GoogleError.Unavailable("Google Cloud, which cannot be reached"),
+        GoogleError.Refused("a role was taken away")
+      )
+    do
+      google.trouble = Some(trouble)
+      assertEquals(executor.pass(credentialRequest().ref), Next.Soon)
+      assertEquals(status(credentialRequest()), before)
+    // Nor when what it was made for has gone: there is nothing to end, and nothing new to say.
+    google.trouble = None
+    google.buckets.clear()
+    google.readsBehind = 1
+    executor.pass(credentialRequest().ref)
+    assertEquals(status(credentialRequest()), before)
+  }
+
+  test("a Secret the API server will not change costs no credential, and the status says so") {
+    for code <- Vector(403, 422) do
+      val here = Here()
+      import here.*
+      ready()
+      pass(credentialRequest())
+      flaky.refusing = Some(code)
+      for _ <- 1 to 12 do pass(raised)
+      assertEquals(google.keysOf(email).size, 1)
+      assert(google.keysOf(email).head.active)
+      assertEquals(status(raised).phase, Some(Phase.Failed))
+      assert(status(raised).detail.get.contains(code.toString), s"${status(raised)}")
+      assertEquals(status(raised).credentialGeneration, Some(1L))
+      flaky.refusing = None
+      executor.pass(raised.ref)
+      assertEquals(status(raised).credentialGeneration, Some(2L))
+  }
+
+  test("the credential before ends at its grace though another cannot be made") {
+    val here = Here()
+    import here.*
+    ready()
+    pass(credentialRequest())
+    pass(raised)
+    for _ <- google.keysOf(email).size until 10 do google.issue(email).active = false
+    val again = credentialRequest(credential = 3)
+    pass(again)
+    assertEquals(status(again).phase, Some(Phase.Failed))
+    assert(google.keysOf(email).head.active)
+    clock.pass(java.time.Duration.ofSeconds(3700))
+    executor.pass(again.ref)
+    assert(!google.keysOf(email).head.active)
+    assert(google.keysOf(email)(1).active, "the one in the Secret")
+  }
+
+  test("a Secret that goes between the offer and the patch is made, not said to be") {
+    val here = Here()
+    import here.*
+    val asked = request(Kind.SecretSync, database)(
+      "secretName"      -> "checkout",
+      "entries"         -> "A=p_shop_c__A",
+      "entryGeneration" -> "1"
+    )
+    val held = google.Secret()
+    held.versions = Vector(Some("one"))
+    google.secrets("p_shop_c__A") = held
+    cluster.secrets(namespace -> "checkout") = Map("A" -> "old")
+    flaky.beforePatch = () => cluster.secrets.clear()
+    pass(asked)
+    assertEquals(cluster.secrets.get(namespace -> "checkout"), Some(Map("A" -> "one")))
+  }
+
+  test("a ServiceAccount the request no longer names can no longer act as the identity") {
+    val here = Here()
+    import here.*
+    pass(identity)
+    pass(request(Kind.Identity)("serviceAccount" -> "renamed"))
+    val members = google.accounts(email).policy.bindings.flatMap(_.members)
+    assertEquals(members, Vector(s"serviceAccount:acme-test.svc.id.goog[$namespace/renamed]"))
+  }
+
+  test(
+    "a credential the API server refuses only when it is written is ended, and not left working"
+  ) {
+    val here = Here()
+    import here.*
+    ready()
+    pass(credentialRequest())
+    flaky.refusing = Some(422)
+    flaky.onlyWhenMeant = true
+    assertEquals(pass(raised), Next.At(clock.now().plusSeconds(300)))
+    assertEquals(google.keysOf(email).map(_.active), Vector(true, false))
+    assertEquals(status(raised).phase, Some(Phase.Failed))
   }
