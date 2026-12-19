@@ -26,8 +26,9 @@ object Installed:
   private def run(command: String*): String = Process(command, Sources.root.toFile).!!
 
   /** ankka's component as vendored, with this repository's beside it. */
-  lazy val rendered: Vector[JsonNode] =
-    documents(run("kubectl", "kustomize", "provider/src/test/resources/install"))
+  lazy val text: String = run("kubectl", "kustomize", "provider/src/test/resources/install")
+
+  lazy val rendered: Vector[JsonNode] = documents(text)
 
   /** The install file of a release. */
   def releaseFile(version: String): String = run("scripts/release-file.sh", version)

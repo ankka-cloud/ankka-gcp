@@ -111,6 +111,21 @@ Then set the nine variables, on the repository and never in it:
 gh variable set NIGHTLY_ACCOUNT --repo $REPOSITORY --body "$PROJECT"   # and the other eight
 ```
 
+## Without a cloud
+
+ankka's half can be rehearsed on this machine, with no account: a k3s cluster prepared by the run's
+own script, and the provider over the stand-in for Google Cloud the suites use.
+
+```bash
+git clone --branch v0.21.0 https://github.com/ankka-cloud/ankka /tmp/ankka
+ANKKA_CHECKOUT=/tmp/ankka sbt 'provider/Test/runMain ankka.gcp.tools.Rehearsal /tmp/k3s.yaml'
+
+# once it says it is rehearsing, in another terminal, in /tmp/ankka:
+ANKKA_CLOUD_PROVIDER=gcp ANKKA_CLOUD_ACCOUNT=acme-test ANKKA_CLOUD_LOCATION=europe-west2 \
+ANKKA_CLOUD_ROTATION_GRACE=20s \
+  sbt -Dankka.cloud.external=/tmp/k3s.yaml 'controlPlane/testOnly *CloudProviderClusterFeatures'
+```
+
 ## When a run fails
 
 - The summary lists each scenario that failed, and the job's log holds the failure and the provider's

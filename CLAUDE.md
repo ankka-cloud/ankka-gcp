@@ -68,5 +68,10 @@ for spec work, `feat(001): ...`. Pull request bodies follow `.github/pull_reques
   `null` in `data` survives it and takes the entry out. (2026-12-19)
 - A file ankka keeps as a symbolic link (the CRD under the operator's resources) is its target's
   path in `git show`; `scripts/contract-sync.sh` follows it. (2026-12-19)
+- ankka's `certmanager` component turns on the Gateway API, and cert-manager exits without that
+  interface's definitions, taking every certificate with it. A cluster with no gateway gets the plain
+  release (`scripts/nightly/platform.sh`). (2026-12-19)
+- A full disk on the machine shows as evicted pods in k3s and as whatever they served: look at
+  `kubectl describe nodes` for DiskPressure before reading a suite's failure. (2026-12-19)
 - `ankka-testkit` carries a `logback-test.xml`, so this build names its own by a system property.
   (2026-12-19)

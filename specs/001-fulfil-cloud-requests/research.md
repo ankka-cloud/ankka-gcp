@@ -436,6 +436,16 @@ this build finds.
   0.14.0, google-auth-library-oauth2-http 1.61.0.
 - **Verify 1, the dry-run probe** (T040): holds. Under ankka's grant, on k3s v1.35.1, a `create` with
   `dryRun=All` answers 409 for a Secret that is there and makes none when it is not.
+- **What ankka's suite needs of an external cluster** (T072, verify 8): ankka's definitions
+  (`kustomization/components/crd`), and the authorities its operator asks for every service's
+  certificates: cert-manager, trust-manager and the `pki` component's two files. cert-manager must be
+  the plain release at ankka's pin: ankka's own component turns on the Gateway API, and cert-manager
+  does not start without that interface's definitions. No gateway and no database. `pause:3.9` is
+  pulled from `registry.k8s.io`. `scripts/nightly/platform.sh` installs exactly this.
+- **ankka's suite passes against this provider in external mode** (T072, 2026-12-19): on k3s, over the
+  stand-in for Google Cloud (`ankka.gcp.tools.Rehearsal`), at ankka v0.21.0: 12 run, none failed; 10
+  of them stop at a step that reads the scripted provider's records and are reported skipped, as the
+  suite is written. Nothing in ankka needs changing.
 - **fabric8 reads before it patches with a text** (T046): `patch(context, json)` does a `get`, which
   the grant refuses (403). The object form sends the patch alone.
 - **A public bucket can be listed by anyone** (T018): the contract's `roles/storage.objectViewer`

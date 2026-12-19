@@ -3,6 +3,7 @@ package ankka.gcp.cluster
 import ankka.gcp.contract.*
 import ankka.gcp.exec.Executor
 import ankka.gcp.fake.{Clock, FakeGoogleCloud}
+import ankka.gcp.install.Installed
 import ankka.gcp.names.IdentityNames
 import ankka.gcp.plan.Requests
 import ankka.gcp.plan.Requests.*
@@ -21,7 +22,7 @@ import io.fabric8.kubernetes.client.{
   KubernetesClientException
 }
 import org.testcontainers.k3s.K3sContainer
-import org.testcontainers.utility.DockerImageName
+import org.testcontainers.utility.{DockerImageName, MountableFile}
 
 import java.nio.file.Files
 import java.time.Duration
@@ -69,32 +70,13 @@ class ProviderClusterSuite extends munit.FunSuite:
       )
       .create(): Unit
     eventually("the definition is served")(requests.inAnyNamespace().list() != null)
-    own = asProvider()
+    own = ProviderClusterSuite.asProvider(admin, config)
     start()
 
   override def afterAll(): Unit = if k3s != null then
     if provider != null then provider.stop()
     Vector(own, admin).filter(_ != null).foreach(_.close())
     k3s.stop()
-
-  /** A client with the token a pod of the provider's would carry, and so its grant. */
-  private def asProvider(): KubernetesClient =
-    val token = admin
-      .serviceAccounts()
-      .inNamespace("ankka-cloud-provider")
-      .withName("ankka-cloud-provider")
-      .tokenRequest(
-        new TokenRequestBuilder()
-          .withSpec(new TokenRequestSpecBuilder().withExpirationSeconds(3600L).build())
-          .build()
-      )
-      .getStatus
-      .getToken
-    val bare = config
-    bare.setClientCertData(null)
-    bare.setClientKeyData(null)
-    bare.setOauthToken(token)
-    new KubernetesClientBuilder().withConfig(bare).build()
 
   private def start(): Unit =
     val cluster = Fabric8Cluster(own)
@@ -303,6 +285,104 @@ class ProviderClusterSuite extends munit.FunSuite:
     for r <- Vector(access, wrap) do assertEquals(ask(r).status.get.phase, Some(Phase.Ready))
   }
 
+  // ── the image, as installed ───────────────────────────────────────────────
+
+  private val image                      = sys.props("ankka.gcp.image")
+  private def docker(args: String*): Int =
+    import scala.sys.process.*
+    ("docker" +: args).!(ProcessLogger(_ => ()))
+
+  /** The rendered install with settings of the suite's and the image of this build. */
+  private def install(cloudProvider: String): Unit =
+    def set(variable: String, value: String)(text: String) =
+      text.replaceFirst(s"$variable: \".*\"|$variable: none", s"""$variable: "$value"""")
+    val text = Vector(
+      set("ANKKA_CLOUD_PROVIDER", cloudProvider),
+      set("ANKKA_CLOUD_ACCOUNT", "acme-test"),
+      set("ANKKA_CLOUD_LOCATION", "europe-west2"),
+      (_: String).replace("ankka-gcp:0.0.0", image)
+    ).foldLeft(Installed.text)((text, change) => change(text))
+    admin
+      .load(java.io.ByteArrayInputStream(text.getBytes))
+      .forceConflicts()
+      .serverSideApply(): Unit
+
+  private def workload =
+    admin.apps().deployments().inNamespace("ankka-cloud-provider").withName("ankka-gcp")
+  private def pods =
+    admin
+      .pods()
+      .inNamespace("ankka-cloud-provider")
+      .withLabel("app.kubernetes.io/name", "ankka-gcp")
+
+  test("the image installed as rendered is ready, and waits on the Google Cloud it cannot reach") {
+    if docker("image", "inspect", image) != 0 then
+      assert(!sys.env.contains("CI"), s"$image was not built: sbt provider/Docker/publishLocal")
+      assume(false, s"$image is not built: sbt provider/Docker/publishLocal")
+    provider.stop()
+    val saved = Files.createTempFile("image", ".tar")
+    assertEquals(docker("save", "-o", saved.toString, image), 0)
+    k3s.copyFileToContainer(MountableFile.forHostPath(saved), "/tmp/image.tar")
+    val imported = k3s.execInContainer("ctr", "-n", "k8s.io", "images", "import", "/tmp/image.tar")
+    assertEquals(imported.getExitCode, 0, imported.getStderr)
+    Files.delete(saved)
+
+    install("gcp")
+    eventually("the provider is ready", 2.minutes)(
+      Option(workload.get()).exists(d => Option(d.getStatus.getReadyReplicas).exists(_ == 1))
+    )
+    val asked = bucketRequest(subject = Subject("shop", "unanswered"))
+    write(asked)
+    eventually("it waits", 1.minute)(
+      now(asked).flatMap(_.status).flatMap(_.phase).contains(Phase.Waiting)
+    )
+    val status = now(asked).get.status.get
+    assertEquals(status.detail, Some("waiting on Google Cloud, which cannot be reached"))
+    assert(status.providerVersion.exists(_.startsWith("ankka-gcp ")))
+  }
+
+  test("the image told of another cloud provider stops, and says which setting") {
+    assume(docker("image", "inspect", image) == 0, s"$image is not built")
+    install("none")
+    workload.scale(0)
+    eventually("the first is gone", 1.minute)(pods.list().getItems.isEmpty)
+    workload.scale(1)
+    eventually("it has stopped", 1.minute) {
+      val states = pods
+        .list()
+        .getItems
+        .asScala
+        .flatMap(_.getStatus.getContainerStatuses.asScala)
+        .flatMap(s => Vector(s.getState, s.getLastState))
+        .flatMap(s => Option(s).flatMap(x => Option(x.getTerminated)))
+      states.exists(_.getExitCode == 1)
+    }
+    val log = admin
+      .pods()
+      .inNamespace("ankka-cloud-provider")
+      .withName(pods.list().getItems.asScala.head.getMetadata.getName)
+      .getLog()
+    assert(log.contains("not starting: ANKKA_CLOUD_PROVIDER is \"none\""), log)
+  }
+
 object ProviderClusterSuite:
   /** The release ankka's own suites run on, so the two see one API server. */
   val K3s: String = "rancher/k3s:v1.35.1-k3s1"
+
+  /** A client with the token a pod of the provider's would carry, and so its grant. */
+  def asProvider(admin: KubernetesClient, bare: Config): KubernetesClient =
+    val token = admin
+      .serviceAccounts()
+      .inNamespace("ankka-cloud-provider")
+      .withName("ankka-cloud-provider")
+      .tokenRequest(
+        new TokenRequestBuilder()
+          .withSpec(new TokenRequestSpecBuilder().withExpirationSeconds(3600L).build())
+          .build()
+      )
+      .getStatus
+      .getToken
+    bare.setClientCertData(null)
+    bare.setClientKeyData(null)
+    bare.setOauthToken(token)
+    new KubernetesClientBuilder().withConfig(bare).build()

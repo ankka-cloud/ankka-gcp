@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Installs ankka's definitions and cloud-provider component, from a checkout of ankka at the release
-# this provider answers, and the provider beside them, as the README tells an administrator to.
+# Installs what ankka's suite needs of a cluster (platform.sh), then ankka's cloud-provider component,
+# from a checkout of ankka at the release this provider answers, and the provider beside it, as the
+# README tells an administrator to.
 #
 # The wrapping key is left out of the settings: ankka's operator would put it on every bucket its
 # suite asks for, and the plain path would never be walked. This repository's suite names it in the
@@ -39,28 +40,7 @@ patches:
         value: "$NIGHTLY_PROVIDER_IDENTITY"
 YAML
 
-platform="$ANKKA_CHECKOUT/kustomization/components"
-
-# What ankka's suite needs before it can deploy a service: its definitions and its authorities, which
-# its own k3s path installs and its external mode expects.
-kubectl apply --server-side -k "$platform/crd"
-mkdir "$overlay/certificates"
-cp -R "$platform/certmanager" "$overlay/certificates/certmanager"
-printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\ncomponents: [certmanager]\n' \
-  >"$overlay/certificates/kustomization.yaml"
-kubectl apply --server-side -k "$overlay/certificates"
-kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout 5m
-kubectl apply --server-side -f "$platform/trust-manager/trust-manager.yaml"
-kubectl -n cert-manager rollout status deployment/trust-manager --timeout 5m
-# Its webhook answers a moment after its Deployment says it is ready.
-for file in authorities service-ca-bundle; do
-  for _ in $(seq 24); do
-    kubectl apply --server-side -f "$platform/pki/$file.yaml" && break
-    sleep 5
-  done
-done
-kubectl wait --for condition=ready --timeout 2m clusterissuer/ankka-cluster clusterissuer/ankka-service
-
+scripts/nightly/platform.sh
 kubectl wait --for condition=established --timeout 60s crd/cloudresources.ankka.cloud
 kubectl apply --server-side -k "$overlay"
 kubectl -n ankka-cloud-provider rollout status deployment/ankka-gcp --timeout 5m
