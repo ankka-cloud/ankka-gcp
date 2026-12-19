@@ -45,6 +45,21 @@ jobs:
       - run: just check
       - run: uv run --no-project --with pyyaml python .github/workflows-check.py
       - run: npm ci --prefix models
+      # quint fetches its evaluator from GitHub's releases with no token, and a runner shares the limit
+      # on those requests with every other job at its address (QNT516, 2026-12-19). Fetched here with
+      # this job's token, at the version the pinned quint names, and put where quint looks first.
+      - name: quint's evaluator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(grep -rhoE "QUINT_EVALUATOR_VERSION = '[^']+'" models/node_modules/@informalsystems/quint/dist | head -1 | cut -d"'" -f2)"
+          test -n "$version" || { echo "::error::quint names its evaluator's version another way now"; exit 1; }
+          to="$HOME/.quint/rust-evaluator-$version"
+          mkdir -p "$to"
+          gh release download "evaluator/$version" --repo informalsystems/quint \
+            --pattern quint_evaluator-x86_64-unknown-linux-gnu.tar.gz --output - | tar -xz -C "$to"
+          test -x "$to/quint_evaluator" || { ls -lR "$to"; exit 1; }
       - run: python3 models/check.py
       - uses: sbt/setup-sbt@v1
       - uses: ./.github/actions/maven-central-mirror
