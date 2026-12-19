@@ -202,10 +202,10 @@ before this phase is done.
 
 ## Phase 10: Polish & Cross-Cutting
 
-- [ ] T079 [P] Update `CLAUDE.md`: the commands (`just models`, `scripts/contract-sync.sh`, the two external properties), where each kind lives, and every trap the build met, dated
+- [X] T079 [P] Update `CLAUDE.md`: the commands (`just models`, `scripts/contract-sync.sh`, the two external properties), where each kind lives, and every trap the build met, dated
 - [ ] T080 [P] Record in research.md the outcome of each item of "Verify at implementation" not already recorded, and move any item still open to `docs/limitations.md` or `notes/ankka-requests.md`
 - [ ] T081 Run quickstart.md's "Offline" and "The image and the install, locally" blocks from a clean clone and correct any command or path that does not do what it says
-- [ ] T082 Read every scenario in `features/` against the suite that runs it and confirm each is bound, in `ranElsewhere` or in `ranOutside` with a reason that names a real suite or workflow step; `just check` reports 0 findings
+- [X] T082 Read every scenario in `features/` against the suite that runs it and confirm each is bound, in `ranElsewhere` or in `ranOutside` with a reason that names a real suite or workflow step; `just check` reports 0 findings
 
 ---
 

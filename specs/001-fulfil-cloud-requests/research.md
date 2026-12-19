@@ -455,6 +455,17 @@ this build finds.
 - **Role contents** (T064): read from Google's role reference on 2026-12-19. Every permission the
   provider's calls need is in a role `contracts/install.md` lists; `roles/storage.admin` holds no
   `hmacKeys` permission, so `roles/storage.hmacKeyAdmin` is needed beside it.
+- **Verify 3, 4, 5, 11, 12** need a real project and are settled by the first run against one: the
+  error at the limit of ten (recognised by its words, or by the identity already having ten), what a
+  disabled version answers (`FAILED_PRECONDITION` is read as no value), the error while a service
+  account is not yet visible (read as "not yet"), the sweep's deletions, and the organisation
+  policies. Google documents that deleting a service account deletes its HMAC keys, which may go on
+  working for five minutes; the sweep ends them first.
+- **Verify 9, egress**: ankka's zero-trust policies are per project namespace and none selects
+  `ankka-cloud-provider`; the first run against a real cluster confirms it.
+- **`workflow_dispatch` is offered only for a workflow on the default branch**, so `nightly.yml`
+  cannot be started from this branch (T078) until it has merged once; its steps are scripts, run by
+  hand meanwhile.
 - **Google's documented bounds** (verify 4, 6, 7; 2026-12-19): at most 12 logical operators in a
   condition, so at most 13 prefixes in an `own` or a `read`; 20 bindings of one role to one principal
   under different conditions; 1,500 principals in a policy, each appearance counted, so about 500

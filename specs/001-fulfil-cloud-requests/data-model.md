@@ -97,11 +97,13 @@ the executor.
 
 `Plan.decide(request, settings, observed, now): Decision`
 
+When to look at a request again though nothing changes (a grace's end, a retry) follows from the
+status that was written, so the executor works it out from that and the decision does not carry it.
+
 | Field | Meaning |
 |---|---|
 | `actions` | what to perform, in order; none depends on another's outcome (the one conditional step, ending other keys only when an offer is taken, is inside `IssueCredential`) |
 | `report` | the status to write once the actions succeeded, or a function from an action's outcome to it (`IssueCredential`: created or already there, and the key's `timeCreated`) |
-| `again` | when to look at the request again though nothing changes: a grace's end, a retry |
 
 ## A storage credential's states
 
