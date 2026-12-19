@@ -1,0 +1,102 @@
+# Contract: how each kind is fulfilled
+
+What the provider observes, makes, grants and answers for each kind, and the Google Cloud calls
+behind it. ankka's contract says what must be true; this page says how this provider makes it so.
+Names are in [names.md](names.md); the pass and its failures in research R12.
+
+## Every kind
+
+| Rule | Behaviour |
+|---|---|
+| Another provider's request | untouched: no status, no call |
+| Done at this generation | nothing, unless a credential's grace is owed |
+| Fresh read | the request is read from the API server at the start of every pass |
+| The answer | one status write: `observedGeneration`, `phase`, `detail`, `account` = the settings', `location` = the request's `location` or the settings', `providerVersion` = `ankka-gcp <version>`, `outputs` |
+| Unknown kind | `Failed`: `kind <kind> is not implemented by ankka-gcp <version>` |
+| Moved | status `Ready`/`Recovered` with another account or location: `Failed`: `made in another account or location` |
+| Google Cloud refuses | `Failed`: Google Cloud's `error.message`; tried again every retry interval |
+| Google Cloud cannot answer now | `Waiting`: `waiting on <what>`; backoff 5 s to 2 min |
+| A missing or malformed parameter | `Failed`: `<parameter> is missing` or `<parameter> is not <what it must be>` |
+| An `identity` that is not the subject's own | `Failed`: `no identity <identity> was made for this subject` (a backup bucket's credential: the contract's words) |
+| Removal | nothing |
+
+## `identity`
+
+1. `serviceAccounts.get` the derived id. Absent: `serviceAccounts.create` with the description.
+   Present with another subject's description: `Failed` naming the id.
+2. `serviceAccounts.getIamPolicy`; add `roles/iam.workloadIdentityUser` for
+   `serviceAccount:<account>.svc.id.goog[<namespace>/<serviceAccount>]` when missing.
+3. For each fulfilled `bucket` request of the same subject in the namespace: grant
+   `roles/storage.objectUser` on its bucket when missing.
+4. `Ready` (`Recovered` when the account was there and the request had no status), outputs
+   `identity` = the email, `serviceAccountAnnotations` = `iam.gke.io/gcp-service-account=<email>`.
+
+## `bucket`
+
+1. With `kmsKey`: `projects.serviceAccount.get` (Cloud Storage's agent); grant it
+   `roles/cloudkms.cryptoKeyEncrypterDecrypter` on the key when missing.
+2. `buckets.get` the derived name. Absent: `buckets.insert` with every setting. Ours: `buckets.patch`
+   the settings that differ; a different location is `Failed` (moved). Another project's, or 403:
+   `Failed`: `the bucket name <name> is held outside this account`.
+3. Settings: location; versioning; soft delete (`softDeleteDays` × 86400 seconds, 0 for none);
+   CORS (the origins, `GET`, `PUT`, `HEAD`, any request header, `ETag` exposed, 3600 s) or none;
+   one lifecycle rule deleting a noncurrent version after `noncurrentVersionDays`, or none; the
+   default KMS key or none; uniform bucket-level access on; public access prevention `enforced`,
+   or `inherited` when `public`; the labels.
+4. `public`: `buckets.setIamPolicy` adds `allUsers` `roles/storage.objectViewer`; not public:
+   removes it.
+5. Grant the subject's identity `roles/storage.objectUser` on the bucket when that account exists.
+6. `Ready` or `Recovered`, outputs `bucket`, `endpoint` = `https://storage.googleapis.com`,
+   `region` = `auto`, and `publicUrl` = `https://storage.googleapis.com/<bucket>` when public.
+
+## `bucket-credential`
+
+Research R6 is the protocol. Before it: each named bucket must exist and carry the request's
+subject in its labels (`Waiting` for one not there yet; `Failed`: `the bucket <name> was not made
+for this subject` otherwise), and the identity must exist (`Waiting`). Outputs: `secretName`.
+
+| Status | Secret | Does | Answers |
+|---|---|---|---|
+| none | there (probe 409) | nothing made | `Ready`, generation = the spec's, no report time |
+| none | absent | grant on each bucket; make a key; `create` the Secret; end every other active key | `Ready`, generation, report time = the key's `timeCreated` |
+| none | written in between (409 on the real create) | end the key just made | as the first row |
+| generation behind | any | grant; make a key; `patch` the Secret | `Ready`, new generation, report time |
+| at the generation | any | grant on a bucket newly named; past grace + 1 min from a report time, end every active key made before the one in place | unchanged |
+
+The Secret has the label `app.kubernetes.io/managed-by: ankka-gcp`, type `Opaque`, entries
+`ANKKA_S3_ACCESS_KEY` (the key's access id) and `ANKKA_S3_SECRET_KEY`.
+
+## `secret-access`
+
+1. The identity must exist and be the subject's own.
+2. Find or make the custom roles `ankkaSecretCreator` and `ankkaSecretOwner`.
+3. `projects.getIamPolicy` (version 3); set the identity's three bindings to what `own` and `read`
+   ask (research R9); `projects.setIamPolicy` with the etag. A conflict is another pass.
+4. `Ready`, no outputs.
+
+## `secret-sync`
+
+1. For each entry: `versions/latest:access`. A value, or none (404, disabled, destroyed).
+2. `create` the Secret with the values; on 409, merge `patch` it, an entry with no value as `null`.
+3. `Ready`, outputs `entryGeneration` = the parameter's.
+
+## `wrapping-key`
+
+1. The identity must be the subject's own and exist.
+2. `cryptoKeys.getIamPolicy`; add `roles/cloudkms.cryptoKeyEncrypterDecrypter` for the identity
+   when missing; `cryptoKeys.setIamPolicy`. A key that does not exist is `Failed` with Google
+   Cloud's reason: the provider makes no key.
+3. `Ready`, outputs `key` = the parameter's.
+
+## The calls, all of them
+
+| API | Methods |
+|---|---|
+| Cloud Storage JSON | `buckets.get`, `buckets.insert`, `buckets.patch`, `buckets.getIamPolicy`, `buckets.setIamPolicy`, `projects.serviceAccount.get`, `projects.hmacKeys.create`, `projects.hmacKeys.list`, `projects.hmacKeys.update` |
+| IAM | `projects.serviceAccounts.get`, `.create`, `.getIamPolicy`, `.setIamPolicy`, `projects.roles.get`, `projects.roles.create` |
+| Resource Manager | `projects.get`, `projects.getIamPolicy`, `projects.setIamPolicy` |
+| Secret Manager | `projects.secrets.versions.access` |
+| Cloud KMS | `cryptoKeys.getIamPolicy`, `cryptoKeys.setIamPolicy` |
+
+No method that deletes is in the port. `NoDeleteSuite` fails on an HTTP `DELETE` anywhere in
+`google/` or `cluster/`.
