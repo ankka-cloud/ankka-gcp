@@ -99,7 +99,12 @@ say "The provider's identity in the cluster"
 "$(dirname "$0")/bind-provider.sh" "$project" "$provider" || true
 
 say "The label that lets the sweep run here"
-gcloud projects update "$project" --update-labels ankka-nightly=true --format none
+# By the interface itself: gcloud sets a project's labels in its alpha track alone.
+gcloud projects describe "$project" --format=json |
+  python3 -c 'import json,sys; print(json.dumps({"labels": {**json.load(sys.stdin).get("labels", {}), "ankka-nightly": "true"}}))' |
+  curl -sS --fail-with-body -o /dev/null -X PATCH --data @- -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+    "https://cloudresourcemanager.googleapis.com/v3/projects/$project?updateMask=labels"
 
 say "The repository's variables"
 set_variable() { gh variable set "$1" --repo "$repository" --body "$2"; }
