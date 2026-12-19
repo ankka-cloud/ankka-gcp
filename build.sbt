@@ -74,6 +74,8 @@ lazy val provider = project
     Test / javaOptions ++= sys.props.toSeq.collect {
       case (key, value) if key.startsWith("ankka.") => s"-D$key=$value"
     },
+    // Named, not discovered: ankka-testkit carries a logback-test.xml of its own.
+    Test / javaOptions += "-Dlogback.configurationFile=logback-gcp-test.xml",
     Test / javaOptions += s"-Dankka.gcp.image=ankka-gcp:${version.value.replace('+', '-')}"
   )
 

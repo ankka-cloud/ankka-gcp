@@ -63,3 +63,10 @@ for spec work, `feat(001): ...`. Pull request bodies follow `.github/pull_reques
   (`publish / skip := true` in ankka's build, as of ankka 0.21.0), and
   `maven.ankka.cloud` has no `ankka-crd_3`. A dependency on it resolves only from a local
   `sbt publishLocal` in ankka. (2026-12-19)
+- fabric8's `patch(context, "<json>")` reads the resource first, so under the provider's grant a
+  Secret's patch is a 403 that no stand-in shows. `patch(context, item)` sends the patch alone; a
+  `null` in `data` survives it and takes the entry out. (2026-12-19)
+- A file ankka keeps as a symbolic link (the CRD under the operator's resources) is its target's
+  path in `git show`; `scripts/contract-sync.sh` follows it. (2026-12-19)
+- `ankka-testkit` carries a `logback-test.xml`, so this build names its own by a system property.
+  (2026-12-19)

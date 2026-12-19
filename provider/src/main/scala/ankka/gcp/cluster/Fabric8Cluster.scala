@@ -2,7 +2,6 @@ package ankka.gcp.cluster
 
 import ankka.gcp.contract.{CloudRequest, Ref, Status}
 import ankka.gcp.google.SecretBytes
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.fabric8.kubernetes.api.model.{
   GenericKubernetesResource,
   ObjectMetaBuilder,
@@ -20,8 +19,6 @@ import scala.jdk.CollectionConverters.*
 /** The cluster through fabric8, under whatever grant the client carries. */
 final class Fabric8Cluster(client: KubernetesClient) extends Cluster:
   import Cluster.*
-
-  private val mapper = ObjectMapper()
 
   private def resources = client.genericKubernetesResources(CloudRequest.context)
 
@@ -86,18 +83,19 @@ final class Fabric8Cluster(client: KubernetesClient) extends Cluster:
   ): Patched =
     asking(s"patching the Secret $namespace/$name") {
       // `data`, not `stringData`: a null there takes an entry out, and here it would do nothing.
-      val body = mapper.createObjectNode()
-      val data = body.putObject("data")
-      entries.foreach {
-        case (entry, Some(value)) => data.put(entry, encoded(value))
-        case (entry, None)        => data.putNull(entry)
-      }
+      val data = java.util.HashMap[String, String]()
+      entries.foreach((entry, value) => data.put(entry, value.fold(null)(encoded)))
       try
         client
           .secrets()
           .inNamespace(namespace)
           .withName(name)
-          .patch(PatchContext.of(PatchType.JSON_MERGE), mapper.writeValueAsString(body)): Unit
+          // With an object, which is sent as it is. With a text, fabric8 reads the Secret first, and the
+          // grant has no such verb.
+          .patch(
+            PatchContext.of(PatchType.JSON_MERGE),
+            new SecretBuilder().withData(data).build()
+          ): Unit
         Patched.Patched
       catch case e: KubernetesClientException if e.getCode == 404 => Patched.Absent
     }

@@ -33,7 +33,7 @@ object Requests:
   )(parameters: (String, String)*): CloudRequest =
     CloudRequest(
       namespace,
-      s"${subject.service}-${kind.text}",
+      s"${if subject.service.isEmpty then subject.project else subject.service}-${kind.text}",
       generation,
       "1",
       now,

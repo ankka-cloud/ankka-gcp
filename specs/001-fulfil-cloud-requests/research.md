@@ -434,6 +434,10 @@ this build finds.
   there through `google-auth-library`'s tracing dependency; nothing calls it.
 - **Verify 10, versions** (T001, T002): sbt-native-packager 1.13.0, sbt-dynver 5.2.0, sbt-buildinfo
   0.14.0, google-auth-library-oauth2-http 1.61.0.
+- **Verify 1, the dry-run probe** (T040): holds. Under ankka's grant, on k3s v1.35.1, a `create` with
+  `dryRun=All` answers 409 for a Secret that is there and makes none when it is not.
+- **fabric8 reads before it patches with a text** (T046): `patch(context, json)` does a `get`, which
+  the grant refuses (403). The object form sends the patch alone.
 - **A public bucket can be listed by anyone** (T018): the contract's `roles/storage.objectViewer`
   holds `storage.objects.list`, so the scenario's "or list it" could never be true. Decided by the
   person, 2026-12-19: the contract's role stays, the step says "cannot write to the bucket", the
