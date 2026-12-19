@@ -46,21 +46,12 @@ final class CloudInstall(kubeconfig: String) extends AutoCloseable:
       assert(variable.getName != "GOOGLE_APPLICATION_CREDENTIALS")
       assert(Option(variable.getValueFrom).forall(_.getSecretKeyRef == null))
     val image = container.getImage
-    val id    = Seq("docker", "create", image).!!.trim
+    val id    = Seq("docker", "create", "--platform", "linux/amd64", image).!!.trim
     try
-      // Every file of the image, for the two things a Google key is known by.
-      val found = (Seq("docker", "export", id) #| Seq(
-        "grep",
-        "-a",
-        "-c",
-        "-E",
-        "\"type\": *\"service_account\"|-----BEGIN (RSA )?PRIVATE KEY-----"
-      )).!!(ProcessLogger(_ => ()))
-      fail(s"$image holds something like a key: $found")
-    catch case _: RuntimeException => () // grep found nothing, and says so by its exit code
+      val files = java.lang.ProcessBuilder("docker", "export", id).start()
+      try assert(!KeyScan.holdsKey(files.getInputStream), s"$image holds a Google key")
+      finally files.destroy()
     finally Seq("docker", "rm", id).!(ProcessLogger(_ => ())): Unit
-
-  private def fail(what: String): Nothing = throw AssertionError(what)
 
   def close(): Unit =
     world.close()
@@ -68,3 +59,23 @@ final class CloudInstall(kubeconfig: String) extends AutoCloseable:
 
 object CloudInstall:
   def named(): Option[CloudInstall] = CloudWorld.external.map(CloudInstall(_))
+
+/** Looks through bytes for a service account's key: its file's own mark, or the key itself. */
+object KeyScan:
+
+  // A header alone is not a key: every library that reads one carries the text.
+  private val Key =
+    """"type"\s*:\s*"service_account"|-----BEGIN (RSA )?PRIVATE KEY-----(\\n|\s)+[A-Za-z0-9+/]{40}""".r
+
+  private val Window  = 1 << 22
+  private val Overlap = 1 << 10
+
+  def holdsKey(bytes: java.io.InputStream): Boolean =
+    @annotation.tailrec
+    def look(before: String): Boolean =
+      val next = bytes.readNBytes(Window)
+      if next.isEmpty then false
+      else
+        val text = before + String(next, java.nio.charset.StandardCharsets.ISO_8859_1)
+        if Key.findFirstIn(text).isDefined then true else look(text.takeRight(Overlap))
+    look("")

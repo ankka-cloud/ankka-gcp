@@ -4,6 +4,7 @@ import ankka.gcp.Settings
 import ankka.gcp.contract.*
 import ankka.gcp.features.CloudAccount.obj
 import ankka.gcp.google.GoogleCloud.BucketRead
+import ankka.gcp.google.GoogleError
 import ankka.gcp.plan.{Answering, BucketSettings, StorageKey}
 import io.fabric8.kubernetes.api.model.authentication.{TokenRequestBuilder, TokenRequestSpecBuilder}
 import io.fabric8.kubernetes.api.model.{
@@ -208,7 +209,7 @@ final class CloudWorld(kubeconfig: => String) extends World:
 
   // ── reading the account ───────────────────────────────────────────────────
 
-  private def known[A](answer: Either[ankka.gcp.google.GoogleError, A]): A =
+  private def known[A](answer: Either[GoogleError, A]): A =
     answer.fold(error => throw IllegalStateException(s"$error"), identity)
 
   def bucket(name: String): Option[BucketSettings] = known(account.google.bucket(name)) match
@@ -217,7 +218,10 @@ final class CloudWorld(kubeconfig: => String) extends World:
   def identityThere(email: String): Boolean =
     known(account.google.serviceAccount(email)).isDefined
   def storageKeys(email: String): Vector[StorageKey] =
-    if identityThere(email) then known(account.google.storageKeys(email)) else Vector.empty
+    account.google.storageKeys(email) match
+      // An account Cloud Storage does not know, or does not know yet, has none.
+      case Left(_: GoogleError.NotYet) => Vector.empty
+      case other                       => known(other)
   def spendStorageKey(email: String): Unit =
     val made = known(account.google.createStorageKey(email))
     known(account.google.deactivateStorageKey(made.key.id))

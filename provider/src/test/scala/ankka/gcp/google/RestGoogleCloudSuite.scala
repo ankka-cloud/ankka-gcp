@@ -224,10 +224,24 @@ class RestGoogleCloudSuite extends munit.FunSuite:
       Told(refusal(400, unseen)).google.setBucketPolicy("b", policy),
       Left(Wire.justMade)
     )
+    // Cloud Storage knows an account some seconds after IAM does, and says it is not found.
+    val unfound = "Service Account 'who@x' not found."
     assertEquals(
-      Told(refusal(404, "Not found")).google.createStorageKey("who@x").left.toOption,
+      Told(refusal(404, unfound)).google.createStorageKey("who@x").left.toOption,
       Some(Wire.justMade)
     )
+    assertEquals(
+      Told(refusal(404, unfound)).google.storageKeys("who@x").left.toOption,
+      Some(Wire.justMade)
+    )
+  }
+
+  test("the limit of ten is known by Google Cloud's words for it") {
+    val limit = refusal(400, "Service account HMAC key limit reached", reason = "invalid")
+    assert(Told(limit).google.createStorageKey("who@x").left.exists {
+      case GoogleError.TooManyCredentials(_) => true
+      case _                                 => false
+    })
   }
 
   test("a public grant that public access prevention refuses is a refusal, not a race") {

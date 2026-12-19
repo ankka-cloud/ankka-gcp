@@ -173,8 +173,9 @@ private[google] object Wire:
     val message = error.path("message").asText(s"Google Cloud answered HTTP $code")
     val reasons = error.path("errors").elements.asScala.map(_.path("reason").asText).toSet
     val status  = error.path("status").asText("")
-    val making  = call == Call.CreateStorageKey || call == Call.GetServiceAccountPolicy ||
-      call == Call.SetServiceAccountPolicy
+    val making  =
+      call == Call.CreateStorageKey || call == Call.ListStorageKeys || call == Call.GetServiceAccountPolicy ||
+        call == Call.SetServiceAccountPolicy
     code match
       // A value was asked for, so nothing of the body goes any further.
       case _
