@@ -21,7 +21,9 @@
 // provider's and Google Cloud's clocks are one); the limit of ten; several buckets under one
 // credential (a grant, no storage credential made); a second provider (the install runs one).
 //
-// mirrors: nothing yet, ankka.gcp.plan.CredentialPlan is not written
+// mirrors: issue in provider/src/main/scala/ankka/gcp/plan/CredentialPlan.scala 88d33531c9ae
+// mirrors: ended in provider/src/main/scala/ankka/gcp/plan/CredentialPlan.scala ccc01c8c9794
+// mirrors: place in provider/src/main/scala/ankka/gcp/exec/Executor.scala d93bd6b26973
 //
 // check: asContractReads violates secretNeverEnded
 // check: probeWithTime violates secretNeverEnded
@@ -133,17 +135,35 @@ module credential {
     asked, doing == "idle", inPlace < wanted, length(creds) < MAXKEYS, now < MAXT,
     not(PROBE and inPlace == 0 and secret != -1),
     creds' = creds.append({ made: now + 1, working: true }),
-    now' = now + 1, doing' = "made", held' = length(creds),
+    // What is done with it is decided here: a service deleted and applied again while it is being
+    // made changes what is in place, and not what this pass set out to do.
+    now' = now + 1, doing' = if (inPlace == 0) "offer" else "replace", held' = length(creds),
     wanted' = wanted, asked' = asked, inPlace' = inPlace, reportedAt' = reportedAt, secret' = secret,
   }
 
-  // Executor: offer the secret (no fulfilment yet), or write into it (a raised generation).
-  action write = all {
-    doing == "made",
-    if (inPlace == 0 and secret != -1) all { doing' = "refused", secret' = secret }
-    else all { doing' = "written", secret' = held },
+  // Executor: offer the secret once, or write over what it holds.
+  action write = any {
+    all {
+      doing == "offer",
+      if (secret != -1) all { doing' = "refused", secret' = secret }
+      else all { doing' = "taken", secret' = held },
+      wanted' = wanted, asked' = asked, inPlace' = inPlace, reportedAt' = reportedAt,
+      creds' = creds, held' = held, now' = now,
+    },
+    all {
+      doing == "replace",
+      doing' = "written", secret' = held,
+      wanted' = wanted, asked' = asked, inPlace' = inPlace, reportedAt' = reportedAt,
+      creds' = creds, held' = held, now' = now,
+    },
+  }
+
+  // Executor: an offer was taken, so every other storage credential is in no secret and is ended.
+  action endOthers = all {
+    doing == "taken",
+    creds' = endedBut(creds, held), doing' = "written",
     wanted' = wanted, asked' = asked, inPlace' = inPlace, reportedAt' = reportedAt,
-    creds' = creds, held' = held, now' = now,
+    secret' = secret, held' = held, now' = now,
   }
 
   // Executor: the fulfilment, with the time Google Cloud made the storage credential now in place.
@@ -151,10 +171,8 @@ module credential {
     doing == "written",
     if (asked) all { inPlace' = wanted, reportedAt' = creds[held].made }
     else all { inPlace' = inPlace, reportedAt' = reportedAt },
-    // An offer taken (no credential generation was in place): the others are ended with it.
-    creds' = if (asked and inPlace == 0) endedBut(creds, held) else creds,
     doing' = "idle", held' = -1,
-    wanted' = wanted, asked' = asked, secret' = secret, now' = now,
+    wanted' = wanted, asked' = asked, creds' = creds, secret' = secret, now' = now,
   }
 
   // Executor: the secret was there, so the storage credential just made is ended at once.
@@ -176,7 +194,7 @@ module credential {
   }
 
   action step = any {
-    raise, delete, apply, stop, tick, found, make, write, report, refused, endEarlier,
+    raise, delete, apply, stop, tick, found, make, write, endOthers, report, refused, endEarlier,
   }
 
   // rotation.feature and bucket-credential.feature: the storage credential in the secret works.

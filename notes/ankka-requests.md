@@ -30,6 +30,12 @@ minute, and the limitations page gives both delays.
 An installation that moves its project secrets to its cloud account would need a provider to read
 the Secrets it has, and the grant rightly has no such verb. **Meanwhile**: not done.
 
+### Anyone can list a public bucket
+`cloud-provider.md` grants `allUsers` `roles/storage.objectViewer`, which holds
+`storage.objects.list` beside `storage.objects.get`: anyone can read the name of every object in a
+public bucket. `roles/storage.legacyObjectReader` holds `get` alone. **Asked**: that the page names
+it instead. **Meanwhile**: the contract's role is granted, and the limitations page says so.
+
 ### A place to say whether the secrets' access log is on
 `secrets.md` says the provider reports whether the account logs reads of secrets. No kind, output or
 status field carries it. **Meanwhile**: not reported, and the limitations page says so.

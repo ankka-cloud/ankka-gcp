@@ -434,6 +434,19 @@ this build finds.
   there through `google-auth-library`'s tracing dependency; nothing calls it.
 - **Verify 10, versions** (T001, T002): sbt-native-packager 1.13.0, sbt-dynver 5.2.0, sbt-buildinfo
   0.14.0, google-auth-library-oauth2-http 1.61.0.
+- **A public bucket can be listed by anyone** (T018): the contract's `roles/storage.objectViewer`
+  holds `storage.objects.list`, so the scenario's "or list it" could never be true. Decided by the
+  person, 2026-12-19: the contract's role stays, the step says "cannot write to the bucket", the
+  limitation is documented and ankka is asked for `roles/storage.legacyObjectReader`.
+- **Role contents** (T064): read from Google's role reference on 2026-12-19. Every permission the
+  provider's calls need is in a role `contracts/install.md` lists; `roles/storage.admin` holds no
+  `hmacKeys` permission, so `roles/storage.hmacKeyAdmin` is needed beside it.
+- **Google's documented bounds** (verify 4, 6, 7; 2026-12-19): at most 12 logical operators in a
+  condition, so at most 13 prefixes in an `own` or a `read`; 20 bindings of one role to one principal
+  under different conditions; 1,500 principals in a policy, each appearance counted, so about 500
+  services with secret access in one project. Soft delete is 0 or at least 3 days. A wildcard in a
+  CORS `responseHeader` is not documented, so the headers a browser's S3 client sends are named
+  beside it. What `versions/latest:access` answers for a disabled version is not documented either.
 - **The credential model is searched exhaustively** (T006): `asPlanned` and `withoutProbe` hold in
   every reachable state at their bounds (TLC), not only in simulation.
 

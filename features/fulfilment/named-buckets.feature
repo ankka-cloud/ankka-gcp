@@ -20,7 +20,7 @@ Feature: Named buckets, public buckets and one storage credential over several
     When the cloud provider fulfils the cloud request
     Then the fulfilment gives the public address of the bucket
     And a reader without a credential reads an object of the bucket at its public address
-    And a reader without a credential cannot write to the bucket or list it
+    And a reader without a credential cannot write to the bucket
 
   Scenario: a bucket made public and then asked for as not public is closed again
     Given a public bucket "photos" of "listings"

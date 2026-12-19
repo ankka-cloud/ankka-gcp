@@ -1,0 +1,224 @@
+package ankka.gcp.exec
+
+import ankka.gcp.cluster.{Cluster, ClusterError}
+import ankka.gcp.contract.*
+import ankka.gcp.exec.Executor.Next
+import ankka.gcp.fake.*
+import ankka.gcp.google.{Call, GoogleError, SecretBytes}
+import ankka.gcp.names.{IdentityNames, Roles}
+import ankka.gcp.plan.Requests
+import ankka.gcp.plan.Requests.*
+
+/** What the executor does between a decision and its answer, where the decision cannot see. */
+class ExecutorSuite extends munit.FunSuite:
+
+  /** A cluster whose patches fail as many times as asked. */
+  final class Flaky(held: FakeCluster) extends Cluster:
+    export held.{createSecret, request, requests, secretThere, watch, writeStatus}
+    var failing: Int = 0
+    def patchSecret(
+        namespace: String,
+        name: String,
+        entries: Map[String, Option[SecretBytes]]
+    ): Cluster.Patched =
+      if failing > 0 then
+        failing -= 1
+        throw ClusterError("patching", 503)
+      held.patchSecret(namespace, name, entries)
+
+  private class Here:
+    val clock: Clock            = Clock(Requests.now)
+    val google: FakeGoogleCloud = FakeGoogleCloud("acme-test", clock)
+    val cluster: FakeCluster    = FakeCluster(clock)
+    val flaky: Flaky            = Flaky(cluster)
+    val executor: Executor      = Executor(settings, google, flaky, () => clock.now())
+
+    def write(r: CloudRequest): Ref =
+      cluster.write(r.ref, r.spec)
+      r.ref
+    def pass(r: CloudRequest): Next     = executor.pass(write(r))
+    def status(r: CloudRequest): Status =
+      cluster.request(r.ref).flatMap(_.status).getOrElse(fail("no status"))
+    def ready(): Unit =
+      pass(identity)
+      pass(bucketRequest())
+      assert(status(identity).fulfilled && status(bucketRequest()).fulfilled)
+
+  private val identity = request(Kind.Identity)("serviceAccount" -> "reports")
+  private val email    = emailOf(reports)
+
+  test("a first credential taken by its Secret ends every other the identity has") {
+    val here = Here()
+    import here.*
+    ready()
+    val spare = google.issue(email)
+    pass(credentialRequest())
+    assertEquals(google.keysOf(email).map(k => k.id -> k.active).head, spare.id -> false)
+    assertEquals(google.keysOf(email).count(_.active), 1)
+    val held = cluster.secrets(namespace -> "reports-cloud-storage")
+    assert(google.signer(held("ANKKA_S3_ACCESS_KEY"), held("ANKKA_S3_SECRET_KEY")).isDefined)
+  }
+
+  test("an offer a Secret refuses ends only the credential just made") {
+    val here = Here()
+    import here.*
+    ready()
+    val inSecret = google.issue(email)
+    cluster.beforeCreate =
+      () => cluster.secrets(namespace -> "reports-cloud-storage") = Map("a" -> "b")
+    pass(credentialRequest())
+    assertEquals(google.keysOf(email).map(_.active), Vector(true, false))
+    assert(inSecret.active)
+    assertEquals(status(credentialRequest()).credentialReportedAt, None)
+  }
+
+  test("a service account Google Cloud does not show yet is waited for, and then used") {
+    val here = Here()
+    import here.*
+    ready()
+    google.readsBehind = 1
+    assertEquals(pass(credentialRequest()), Next.Soon)
+    assertEquals(status(credentialRequest()).phase, Some(Phase.Waiting))
+    assertEquals(google.keys.size, 0)
+    executor.pass(credentialRequest().ref)
+    assertEquals(status(credentialRequest()).phase, Some(Phase.Ready))
+  }
+
+  test(
+    "a bucket is granted to an identity its own request has answered for, though not shown yet"
+  ) {
+    val here = Here()
+    import here.*
+    pass(identity)
+    google.readsBehind = 1
+    pass(bucketRequest())
+    assert(google.buckets(bucketName).policy.grants(Roles.ObjectUser, memberOf(reports)))
+  }
+
+  test("whichever of the identity and the bucket is second, the grant is made") {
+    for first <- Vector(identity, bucketRequest()) do
+      val here = Here()
+      import here.*
+      pass(first)
+      pass(if first == identity then bucketRequest() else identity)
+      assert(google.buckets(bucketName).policy.grants(Roles.ObjectUser, memberOf(reports)))
+  }
+
+  private val raised = credentialRequest(credential = 2)
+
+  test("a replacement the API server will not take at once is written again, not made again") {
+    val here = Here()
+    import here.*
+    ready()
+    pass(credentialRequest())
+    flaky.failing = 2
+    pass(raised)
+    assertEquals(google.keysOf(email).size, 2)
+    assertEquals(status(raised).credentialGeneration, Some(2L))
+  }
+
+  test("a replacement whose Secret somebody removed makes the Secret") {
+    val here = Here()
+    import here.*
+    ready()
+    pass(credentialRequest())
+    cluster.secrets.clear()
+    pass(raised)
+    assertEquals(cluster.secrets.size, 1)
+    assertEquals(status(raised).credentialGeneration, Some(2L))
+  }
+
+  test("the limit of ten is told from another refusal by how many the identity has") {
+    val here = Here()
+    import here.*
+    ready()
+    pass(credentialRequest())
+    google.lacking = Set("storage.hmacKeys.create")
+    pass(raised)
+    assert(status(raised).detail.get.contains("storage.hmacKeys.create"))
+    for _ <- google.keysOf(email).size until 10 do google.issue(email).active = false
+    executor.pass(raised.ref)
+    assertEquals(status(raised).detail, Some(Executor.limit(email)))
+    assertEquals(status(raised).credentialGeneration, Some(1L))
+  }
+
+  test("a policy another changes between the read and the write is read again") {
+    val here = Here()
+    import here.*
+    pass(identity)
+    var raced = false
+    google.after = call =>
+      if call == Call.GetBucketPolicy && !raced then
+        raced = true
+        val bucket = google.buckets(bucketName)
+        bucket.policy = bucket.policy.granting("roles/x", "user:a").copy(etag = "another's")
+    pass(bucketRequest())
+    val policy = google.buckets(bucketName).policy
+    assert(policy.grants(Roles.ObjectUser, memberOf(reports)))
+    assert(policy.grants("roles/x", "user:a"))
+    assertEquals(status(bucketRequest()).phase, Some(Phase.Ready))
+  }
+
+  test("a failure that says the same again writes nothing, and is due at the retry interval") {
+    val here = Here()
+    import here.*
+    google.lacking = Set("storage.buckets.create")
+    val due = Next.At(clock.now().plusSeconds(300))
+    assertEquals(pass(bucketRequest()), due)
+    val written = cluster.statuses.size
+    assertEquals(executor.pass(bucketRequest().ref), due)
+    assertEquals(cluster.statuses.size, written)
+  }
+
+  test("a request that is gone, or fulfilled, asks nothing of Google Cloud") {
+    val here = Here()
+    import here.*
+    assertEquals(executor.pass(Ref("nowhere", "gone")), Next.Rest)
+    pass(bucketRequest())
+    val asked = google.calls.size
+    assertEquals(executor.pass(bucketRequest().ref), Next.Rest)
+    assertEquals(google.calls.size, asked)
+  }
+
+  test("a fulfilled credential is due when the one before it is to end") {
+    val here = Here()
+    import here.*
+    ready()
+    pass(credentialRequest()) match
+      case Next.Answered(Next.At(moment)) =>
+        assertEquals(moment, google.keys.last.madeAt.plusSeconds(3660))
+      case other => fail(s"$other")
+  }
+
+  test("a key Google Cloud does not hold is refused in its words, and none is made") {
+    val here = Here()
+    import here.*
+    pass(identity)
+    val asked = request(Kind.WrappingKey)("identity" -> email, "key" -> key)
+    pass(asked)
+    assertEquals(status(asked).phase, Some(Phase.Failed))
+    assert(status(asked).detail.get.contains("not found"))
+    assertEquals(google.wrappingKeys.size, 0)
+  }
+
+  test("a value that cannot be read stops the pass before the Secret is written") {
+    val here = Here()
+    import here.*
+    val asked = request(Kind.SecretSync, database)(
+      "secretName"      -> "checkout",
+      "entries"         -> "A=p_shop_c__A",
+      "entryGeneration" -> "1"
+    )
+    google.trouble = Some(GoogleError.Unavailable("Google Cloud, which cannot be reached"))
+    assertEquals(pass(asked), Next.Soon)
+    assertEquals(cluster.secrets.size, 0)
+  }
+
+  test("an identity held for another is not acted on") {
+    val here = Here()
+    import here.*
+    google.createServiceAccount(IdentityNames.id(reports), "ankka-gcp elsewhere shop/reports")
+    pass(identity)
+    assertEquals(status(identity).phase, Some(Phase.Failed))
+    assertEquals(google.accounts(email).policy.bindings, Vector.empty)
+  }
