@@ -43,13 +43,15 @@ list key-policy kms keys get-iam-policy "$NIGHTLY_KMS_KEY"
 python3 sweep-select.py "$listed" >"$listed/selected"
 if $dry; then cat "$listed/selected"; exit 0; fi
 
-while IFS=$'\t' read -r what name more; do
-  echo "removing a $what"
+# One thing: <what>|<name>|<more>.
+remove() {
+  local what name more
+  IFS='|' read -r what name more <<<"$1"
   case $what in
     cluster) gcloud container clusters delete "$name" --location "$more" --quiet ;;
     bucket) gcloud storage rm --recursive "gs://$name" --quiet ;;
     key)
-      [ "$more" = INACTIVE ] || gcloud storage hmac update "$name" --deactivate
+      [ "$more" = INACTIVE ] || gcloud storage hmac update "$name" --deactivate || return 1
       gcloud storage hmac delete "$name"
       ;;
     members)
@@ -61,6 +63,15 @@ while IFS=$'\t' read -r what name more; do
     account) gcloud iam service-accounts delete "$name" --quiet ;;
     secret) gcloud secrets delete "$name" --quiet ;;
     image) gcloud artifacts docker images delete "$name" --delete-tags --quiet ;;
-  esac >/dev/null
-done <"$listed/selected"
+  esac >"$listed/said.$$" 2>&1 || { echo "could not remove a $what:" >&2; cat "$listed/said.$$" >&2; return 1; }
+}
+export -f remove
+export listed
+
+# Eight at once, and one kind after another: a credential goes before the account it is of.
+for what in cluster bucket key members account secret image; do
+  grep "^$what	" "$listed/selected" | tr '\t' '|' >"$listed/these" || continue
+  echo "removing $(wc -l <"$listed/these" | tr -d ' ') of: $what"
+  xargs -P 8 -I{} bash -c 'remove "$1"' _ {} <"$listed/these"
+done
 echo "swept $(wc -l <"$listed/selected" | tr -d ' ') thing(s)"
