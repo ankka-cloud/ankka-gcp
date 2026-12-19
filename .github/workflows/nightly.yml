@@ -1,0 +1,132 @@
+# Holds the provider to ankka's cloud provider scenarios, and to this repository's own, in a real
+# Google Cloud project: contracts/nightly.md of spec 001 says what each step is for, and
+# docs/nightly.md how the project is prepared. Everything that names the project is a repository
+# variable; there is no secret.
+name: nightly
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write   # what proves to Google Cloud which repository and branch this is
+
+env:
+  NIGHTLY_ACCOUNT: ${{ vars.NIGHTLY_ACCOUNT }}
+  NIGHTLY_ACCOUNT_NUMBER: ${{ vars.NIGHTLY_ACCOUNT_NUMBER }}
+  NIGHTLY_LOCATION: ${{ vars.NIGHTLY_LOCATION }}
+  NIGHTLY_ZONE: ${{ vars.NIGHTLY_ZONE }}
+  NIGHTLY_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.NIGHTLY_WORKLOAD_IDENTITY_PROVIDER }}
+  NIGHTLY_WORKFLOW_IDENTITY: ${{ vars.NIGHTLY_WORKFLOW_IDENTITY }}
+  NIGHTLY_PROVIDER_IDENTITY: ${{ vars.NIGHTLY_PROVIDER_IDENTITY }}
+  NIGHTLY_REGISTRY: ${{ vars.NIGHTLY_REGISTRY }}
+  NIGHTLY_KMS_KEY: ${{ vars.NIGHTLY_KMS_KEY }}
+  CLOUDSDK_CORE_PROJECT: ${{ vars.NIGHTLY_ACCOUNT }}
+  RUN: ${{ github.run_number }}
+  CLUSTER: nightly-${{ github.run_number }}
+  IMAGE: ${{ vars.NIGHTLY_REGISTRY }}/ankka-gcp:${{ github.sha }}
+  KUBECONFIG: ${{ github.workspace }}/target/kubeconfig
+  ANKKA_CHECKOUT: ${{ github.workspace }}/target/ankka
+
+jobs:
+  nightly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      # The log is public, and the names of buckets carry the project's.
+      - name: Keep the test account's names out of the log
+        run: |
+          set -euo pipefail
+          for name in $(compgen -e | grep '^NIGHTLY_'); do
+            test -n "${!name}" || { echo "::error::the repository variable $name is not set; docs/nightly.md says what it names"; exit 1; }
+            case $name in NIGHTLY_LOCATION|NIGHTLY_ZONE) ;; *) echo "::add-mask::${!name}" ;; esac
+          done
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: ankka
+        run: echo "tag=v$(sed -n 's/^ *val ankka *= *"\(.*\)"$/\1/p' project/Dependencies.scala)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: ankka-cloud/ankka
+          ref: ${{ steps.ankka.outputs.tag }}
+          path: target/ankka
+          fetch-depth: 0
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.NIGHTLY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.NIGHTLY_WORKFLOW_IDENTITY }}
+      - uses: google-github-actions/setup-gcloud@v3
+        with:
+          install_components: gke-gcloud-auth-plugin
+      - name: The repository names nothing of the test account
+        run: scripts/nightly/tree-names-nothing.sh
+      - name: Sweep what earlier runs left
+        run: scripts/nightly/sweep.sh
+      - name: Google's roles still hold what the README says
+        run: scripts/nightly/roles-check.sh
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - uses: ./.github/actions/maven-central-mirror
+      - name: The image of the commit under test
+        run: |
+          set -euo pipefail
+          sbt provider/Docker/publishLocal
+          built="ankka-gcp:$(sbt -batch -no-colors 'print provider/version' | tail -1 | tr -d '[:space:]' | tr '+' '-')"
+          gcloud auth configure-docker "${NIGHTLY_REGISTRY%%/*}" --quiet
+          docker tag "$built" "$IMAGE"
+          docker push --quiet "$IMAGE"
+      - name: This run's cluster
+        run: scripts/nightly/cluster-up.sh
+      - name: Install
+        id: install
+        run: scripts/nightly/install.sh
+      - name: ankka's scenarios
+        id: platform
+        if: always() && steps.install.outcome == 'success'
+        working-directory: target/ankka
+        env:
+          ANKKA_CLOUD_PROVIDER: gcp
+          ANKKA_CLOUD_ACCOUNT: ${{ vars.NIGHTLY_ACCOUNT }}
+          ANKKA_CLOUD_LOCATION: ${{ vars.NIGHTLY_LOCATION }}
+          ANKKA_CLOUD_KMS_KEY: ""
+          ANKKA_CLOUD_ROTATION_GRACE: 2m
+        run: |
+          set -o pipefail
+          sbt -Dankka.cloud.external="$KUBECONFIG" 'controlPlane/testOnly *CloudProviderClusterFeatures'
+      - name: This repository's scenarios
+        id: own
+        if: always() && steps.install.outcome == 'success'
+        run: |
+          set -o pipefail
+          sbt -Dankka.gcp.external="$KUBECONFIG" -Dankka.gcp.run="$RUN" 'provider/testOnly *FulfilmentCloudFeatures *InstallFeatures' | tee target/own.log
+      - name: What passed, what failed and what was not run
+        if: always()
+        run: >-
+          python3 scripts/nightly/report.py target/nightly-reports
+          "ankka's scenarios=target/ankka/controlplane/target"
+          "This repository's scenarios=provider/target"
+          "Measured=target/own.log"
+          | tee target/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nightly-reports
+          path: target/nightly-reports
+          if-no-files-found: ignore
+      - name: What the provider said
+        if: failure() && steps.install.outcome == 'success'
+        run: kubectl -n ankka-cloud-provider logs deployment/ankka-gcp --tail 400 || true
+      - name: Remove this run's cluster
+        if: always()
+        run: scripts/nightly/cluster-down.sh

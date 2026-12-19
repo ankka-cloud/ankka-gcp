@@ -139,7 +139,7 @@ final class OfflineWorld extends World:
     assert(google.keys.count(_.active) == before, "a storage credential ended inside the grace")
     until(end)
 
-  def eventually(what: String)(check: => Boolean): Unit = assert(check, what)
+  def eventually(what: String, within: Duration)(check: => Boolean): Unit = assert(check, what)
 
   // ── the cloud account ─────────────────────────────────────────────────────
 

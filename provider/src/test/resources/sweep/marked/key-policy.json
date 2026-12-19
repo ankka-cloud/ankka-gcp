@@ -1,0 +1,1 @@
+{"etag":"e","bindings":[{"role":"roles/cloudkms.admin","members":["serviceAccount:provider@acme-test.iam.gserviceaccount.com"]}]}

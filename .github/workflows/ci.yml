@@ -43,8 +43,10 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - uses: extractions/setup-just@v4
       - run: just check
+      - run: uv run --no-project --with pyyaml python .github/workflows-check.py
       - run: npm ci --prefix models
       - run: python3 models/check.py
       - uses: sbt/setup-sbt@v1
       - uses: ./.github/actions/maven-central-mirror
-      - run: sbt scalafmtCheckAll scalafmtSbtCheck compile test
+      # The image first: the cluster suite runs it.
+      - run: sbt scalafmtCheckAll scalafmtSbtCheck compile provider/Docker/publishLocal test

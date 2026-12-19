@@ -1,0 +1,60 @@
+# One provider, never two: two answering one request would each make a credential for it, so a new
+# one starts once the old has gone.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ankka-gcp
+  namespace: ankka-cloud-provider
+  labels:
+    app.kubernetes.io/name: ankka-gcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ankka-gcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ankka-gcp
+    spec:
+      serviceAccountName: ankka-cloud-provider
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ankka-gcp
+          image: ankka-gcp:0.0.0
+          envFrom:
+            - configMapRef:
+                name: ankka-cloud
+          env:
+            # How often a request that failed is tried again, though nobody changed it.
+            - name: ANKKA_GCP_RETRY_INTERVAL
+              value: 5m
+          ports:
+            - name: health
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: health
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: health
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

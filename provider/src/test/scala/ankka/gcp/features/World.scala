@@ -65,10 +65,8 @@ trait World:
   /** The rotation grace, and what the provider allows beyond it. */
   def grace(ref: Ref): Unit
 
-  /**
-   * How long until something that happened is seen everywhere; `check` is asked again till then.
-   */
-  def eventually(what: String)(check: => Boolean): Unit
+  /** Something that is so, or will be within a time Google Cloud takes to show it everywhere. */
+  def eventually(what: String, within: Duration)(check: => Boolean): Unit
 
   // ── the cloud account, read and acted in ──────────────────────────────────
 
@@ -108,4 +106,11 @@ trait World:
   def offline(why: String): OfflineWorld
 
 object World:
-  val Minute: Duration = Duration.ofMinutes(1)
+  /** How long Google Cloud may take to let a new storage credential work. */
+  val NewCredential: Duration = Duration.ofSeconds(90)
+
+  /** And to refuse an ended one: with the provider's minute, the five of SC-003. */
+  val EndedCredential: Duration = Duration.ofMinutes(4)
+
+  /** And to act on a changed policy. */
+  val ChangedPolicy: Duration = Duration.ofMinutes(7)

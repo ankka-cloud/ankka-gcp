@@ -149,11 +149,19 @@ abstract class FulfilmentSteps(world: World) extends GherkinSuite("../features/f
     Caller.Signed(entries("ANKKA_S3_ACCESS_KEY"), entries("ANKKA_S3_SECRET_KEY"))
 
   private def reaches(by: Caller, bucket: String): Unit =
+    val within = by match
+      case Caller.Signed(_, _) => World.NewCredential
+      case _                   => World.ChangedPolicy
     for act <- Vector(ObjectAct.Write, ObjectAct.Read) do
-      world.eventually(s"$act in $bucket")(world.objectAct(by, act, bucket))
+      world.eventually(s"$act in $bucket", within)(world.objectAct(by, act, bucket))
   private def refusedBy(by: Caller, bucket: String): Unit =
+    val within = by match
+      case Caller.Signed(_, _) => World.EndedCredential
+      case _                   => World.ChangedPolicy
     for act <- ObjectAct.values do
-      world.eventually(s"no $act in $bucket")(!world.objectAct(by, act, bucket))
+      world.eventually(s"no $act in $bucket", within)(!world.objectAct(by, act, bucket))
+  private def eventually(what: String)(check: => Boolean): Unit =
+    world.eventually(what, World.ChangedPolicy)(check)
 
   /** An identity, a bucket and a storage credential, as a service that asks for a bucket has. */
   private def withCredential(subject: Subject, secret: String): (Asked, Asked, Asked) =
@@ -451,7 +459,7 @@ abstract class FulfilmentSteps(world: World) extends GherkinSuite("../features/f
   Then("the cloud account holds one cloud identity for {string}") { (name: String) =>
     val email = emailOf(service(name))
     assert(world.identityThere(email))
-    world.eventually("the identity is bound")(
+    eventually("the identity is bound")(
       world.actsAs(world.namespace(service(name)), service(name).service, email)
     )
   }
@@ -492,7 +500,7 @@ abstract class FulfilmentSteps(world: World) extends GherkinSuite("../features/f
   Then(
     "an instance running as the ServiceAccount {string} in the namespace of {string} acts as the cloud identity"
   ) { (_: String, _: String) =>
-    world.eventually("acts as its identity")(
+    eventually("acts as its identity")(
       instance(current.subject.service, current.ref.namespace)
     )
   }
@@ -598,7 +606,7 @@ abstract class FulfilmentSteps(world: World) extends GherkinSuite("../features/f
       assertEquals(named(bucketOf(current)).softDeleteSeconds, days.toLong * 86400)
   }
   Then("the bucket of {string} has a browser at {string} admitted") { (_: String, origin: String) =>
-    world.eventually(s"$origin is admitted")(world.admitsBrowser(bucketOf(current), origin))
+    eventually(s"$origin is admitted")(world.admitsBrowser(bucketOf(current), origin))
     assert(!world.admitsBrowser(bucketOf(current), "https://elsewhere.example.test"))
   }
   Then("the bucket of {string} has a version no longer current removed after {string} days") {
@@ -809,7 +817,7 @@ abstract class FulfilmentSteps(world: World) extends GherkinSuite("../features/f
   }
   private def reads(generation: String): Unit =
     val bucket = current.spec.parameters("bucket")
-    world.eventually(s"generation $generation reads")(
+    eventually(s"generation $generation reads")(
       world.objectAct(credentials(generation.toLong), ObjectAct.Read, bucket)
     )
   When("{string} have passed since the fulfilment said credential generation {string} is in place") {
@@ -859,7 +867,7 @@ abstract class FulfilmentSteps(world: World) extends GherkinSuite("../features/f
   ) { (generation: String) =>
     credentials(generation.toLong) match
       case Caller.Signed(id, _) =>
-        world.eventually("the first is ended")(
+        eventually("the first is ended")(
           world.storageKeys(emailOf(current.subject)).exists(k => k.id == id && !k.active)
         )
       case other => fail(s"$other")
@@ -927,7 +935,7 @@ abstract class FulfilmentSteps(world: World) extends GherkinSuite("../features/f
   }
   Then("a reader without a credential reads an object of the bucket at its public address") { () =>
     world.putObject(bucketOf(current), "seen-by-anyone")
-    world.eventually("anyone reads")(
+    eventually("anyone reads")(
       world.readsPublicUrl(status.outputs("publicUrl"), bucketOf(current))
     )
   }
@@ -1024,9 +1032,9 @@ abstract class FulfilmentSteps(world: World) extends GherkinSuite("../features/f
   private def acts(name: String, act: SecretAct, id: String): Boolean =
     world.secretAct(emailOf(service(name)), act, secretsOf(service(name))(id))
   private def does(name: String, id: String)(wanted: SecretAct*): Unit =
-    wanted.foreach(act => world.eventually(s"$act of $id")(acts(name, act, id)))
+    wanted.foreach(act => eventually(s"$act of $id")(acts(name, act, id)))
   private def isRefused(name: String, id: String)(unwanted: SecretAct*): Unit =
-    unwanted.foreach(act => world.eventually(s"no $act of $id")(!acts(name, act, id)))
+    unwanted.foreach(act => eventually(s"no $act of $id")(!acts(name, act, id)))
 
   Then(
     "{string}, acting as its cloud identity, makes the secret {string}, adds a value, reads it, lists its values, destroys one and deletes the secret"
@@ -1242,7 +1250,7 @@ abstract class FulfilmentSteps(world: World) extends GherkinSuite("../features/f
     assertEquals(status.outputs, Map("key" -> world.wrappingKey))
   }
   Then("the keyring, acting as its cloud identity, wraps and unwraps with the wrapping key") { () =>
-    world.eventually("the keyring wraps")(world.wraps(emailOf(keyring)))
+    eventually("the keyring wraps")(world.wraps(emailOf(keyring)))
   }
   Then("the keyring can neither change the wrapping key nor read who else may use it") { () =>
     assert(!world.changesKey(emailOf(keyring)))
