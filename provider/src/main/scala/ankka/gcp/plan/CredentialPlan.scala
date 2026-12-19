@@ -57,8 +57,8 @@ object CredentialPlan:
 
     // Answered as it is asked: what is left is to end what came before, and to say nothing new.
     if request.done then Decision(ended, Report.Nothing)
-    else if refused.isDefined then Plan.say(answering.failed(refused.get))
-    else if missing.isDefined then Plan.say(answering.waiting(missing.get))
+    else if refused.isDefined then Decision(ended, Report.Say(answering.failed(refused.get)))
+    else if missing.isDefined then Decision(ended, Report.Say(answering.waiting(missing.get)))
     else if holder.isDefined then
       Plan.say(
         answering.failed(
@@ -90,10 +90,10 @@ object CredentialPlan:
             ready.copy(credentialGeneration = Some(wanted), credentialReportedAt = Some(at))
           // What the one in place replaced ends at its own grace, whether or not another can be made.
           Decision(
-            (granting ++ ended) :+ issue(Issue.Replace),
+            (ended ++ granting) :+ issue(Issue.Replace),
             Report.OnIssue(replaced, ready)
           )
-        case Some(_) => Decision(granting ++ ended, Report.Say(ready))
+        case Some(_) => Decision(ended ++ granting, Report.Say(ready))
       // model:end issue
 
   // model:start ended

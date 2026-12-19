@@ -10,7 +10,12 @@ import io.fabric8.kubernetes.api.model.{
 }
 import io.fabric8.kubernetes.client.dsl.base.{PatchContext, PatchType}
 import io.fabric8.kubernetes.client.informers.ResourceEventHandler
-import io.fabric8.kubernetes.client.{KubernetesClient, KubernetesClientException}
+import io.fabric8.kubernetes.client.{
+  Config,
+  KubernetesClient,
+  KubernetesClientBuilder,
+  KubernetesClientException
+}
 
 import java.util.Base64
 import java.util.concurrent.TimeUnit
@@ -82,10 +87,10 @@ final class Fabric8Cluster(client: KubernetesClient) extends Cluster:
       entries: Map[String, Option[SecretBytes]]
   ): Patched = patch(namespace, name, entries, dryRun = false)
 
-  def tryPatch(namespace: String, name: String, entries: Set[String]): Unit =
+  def tryPatch(namespace: String, name: String, entries: Set[String]): Patched =
     // A value the Secret does not hold, or nothing would change and nothing would be refused.
     val value = SecretBytes.of(java.util.UUID.randomUUID().toString)
-    patch(namespace, name, entries.map(_ -> Some(value)).toMap, dryRun = true): Unit
+    patch(namespace, name, entries.map(_ -> Some(value)).toMap, dryRun = true)
 
   private def patch(
       namespace: String,
@@ -135,3 +140,14 @@ final class Fabric8Cluster(client: KubernetesClient) extends Cluster:
   private def asking[A](what: String)(call: => A): A =
     try call
     catch case e: KubernetesClientException => throw ClusterError(what, e.getCode)
+
+object Fabric8Cluster:
+  /**
+   * The client the process uses, which sends nothing twice. fabric8 would try again ten times by
+   * itself, a `POST` too, and the conflict of a second try with a first that was written but not
+   * answered reads as a Secret that was already there. What is tried again is this provider's to
+   * say.
+   */
+  def client(config: Config): KubernetesClient =
+    config.setRequestRetryBackoffLimit(0)
+    new KubernetesClientBuilder().withConfig(config).build()

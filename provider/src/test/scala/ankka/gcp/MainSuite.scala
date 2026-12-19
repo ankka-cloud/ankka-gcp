@@ -14,7 +14,8 @@ class MainSuite extends munit.FunSuite:
       Paths.get(sys.props("java.home"), "bin", "java").toString,
       "-cp",
       sys.props("java.class.path"),
-      "ankka.gcp.Main"
+      "ankka.gcp.Main",
+      "0" // any port that is free
     )
     val environment = builder.environment
     environment.asScala.keys.toVector.filter(_.startsWith("KUBE")).foreach(environment.remove)

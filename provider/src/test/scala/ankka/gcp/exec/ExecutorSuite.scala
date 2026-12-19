@@ -18,13 +18,16 @@ class ExecutorSuite extends munit.FunSuite:
     var failing: Int = 0
 
     /** What a patch is answered, and whether only once it is meant. */
-    var refusing: Option[Int]                                                 = None
-    var onlyWhenMeant: Boolean                                                = false
-    def tryPatch(namespace: String, name: String, entries: Set[String]): Unit =
+    var refusing: Option[Int]                                                            = None
+    var onlyWhenMeant: Boolean                                                           = false
+    def tryPatch(namespace: String, name: String, entries: Set[String]): Cluster.Patched =
       if !onlyWhenMeant then
         refusing.foreach(code => throw ClusterError("patching the Secret", code))
       held.tryPatch(namespace, name, entries)
     var beforePatch: () => Unit = () => ()
+
+    /** What each patch in turn is answered, though the first of them is written all the same. */
+    var answering: List[Int] = Nil
     def patchSecret(
         namespace: String,
         name: String,
@@ -35,7 +38,12 @@ class ExecutorSuite extends munit.FunSuite:
         throw ClusterError("patching", 503)
       refusing.foreach(code => throw ClusterError("patching the Secret", code))
       beforePatch()
-      held.patchSecret(namespace, name, entries)
+      answering match
+        case code :: rest =>
+          if rest.nonEmpty then held.patchSecret(namespace, name, entries): Unit
+          answering = rest
+          throw ClusterError("patching the Secret", code)
+        case Nil => held.patchSecret(namespace, name, entries)
 
   private class Here:
     val clock: Clock            = Clock(Requests.now)
@@ -364,4 +372,62 @@ class ExecutorSuite extends munit.FunSuite:
     assertEquals(pass(raised), Next.At(clock.now().plusSeconds(300)))
     assertEquals(google.keysOf(email).map(_.active), Vector(true, false))
     assertEquals(status(raised).phase, Some(Phase.Failed))
+  }
+
+  private def inSecret(here: Here): Boolean =
+    val held = here.cluster.secrets(namespace -> "reports-cloud-storage")
+    here.google.signer(held("ANKKA_S3_ACCESS_KEY"), held("ANKKA_S3_SECRET_KEY")).isDefined
+
+  test("a replacement written though nobody said so is not ended by a refusal that follows") {
+    val here = Here()
+    import here.*
+    ready()
+    pass(credentialRequest())
+    flaky.answering = List(0, 403)
+    pass(raised)
+    assertEquals(status(raised).phase, Some(Phase.Failed))
+    assert(inSecret(here), "the storage credential in the Secret was ended")
+    assertEquals(google.keysOf(email).count(_.active), 2)
+  }
+
+  test("a Secret that is gone and may not be made costs no credential") {
+    val here = Here()
+    import here.*
+    ready()
+    pass(credentialRequest())
+    cluster.secrets.clear()
+    cluster.refusingCreate = Some(403)
+    for _ <- 1 to 12 do pass(raised)
+    assertEquals(google.keysOf(email).size, 1)
+    assertEquals(status(raised).phase, Some(Phase.Failed))
+  }
+
+  test("a Secret another makes while a replacement is being put there is written over") {
+    val here = Here()
+    import here.*
+    ready()
+    pass(credentialRequest())
+    cluster.secrets.clear()
+    cluster.beforeCreate = () =>
+      cluster.secrets(namespace -> "reports-cloud-storage") = Map("ANKKA_S3_ACCESS_KEY" -> "x")
+    pass(raised)
+    assertEquals(status(raised).credentialGeneration, Some(2L))
+    assert(inSecret(here), "what the status says is in place is not")
+  }
+
+  test("the credential before ends at its grace though a bucket is missing, or refused") {
+    for lost <- Vector(true, false) do
+      val here = Here()
+      import here.*
+      ready()
+      pass(credentialRequest())
+      pass(raised)
+      clock.pass(java.time.Duration.ofSeconds(3700))
+      if lost then google.buckets.clear()
+      else
+        val bucket = google.buckets(bucketName)
+        bucket.settings = bucket.settings.copy(labels = Map("ankka-project" -> "another"))
+      pass(credentialRequest(credential = 3))
+      assert(!status(credentialRequest()).fulfilled)
+      assertEquals(google.keysOf(email).map(_.active), Vector(false, true))
   }

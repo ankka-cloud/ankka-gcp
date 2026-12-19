@@ -33,9 +33,9 @@ trait Cluster:
 
   /**
    * Meet what a patch of these entries would meet, and write nothing: a `ClusterError` when the API
-   * server would refuse it. A Secret that is not there refuses nothing.
+   * server would refuse it.
    */
-  def tryPatch(namespace: String, name: String, entries: Set[String]): Unit
+  def tryPatch(namespace: String, name: String, entries: Set[String]): Cluster.Patched
 
   /**
    * Tell `changed` of every request there is and of each that is written or asks something else
@@ -62,5 +62,8 @@ object Cluster:
  */
 final class ClusterError(what: String, val code: Int)
     extends RuntimeException(s"$what: the API server answered $code"):
-  /** It will not, whoever asks again; otherwise it may have done it, or may yet. */
-  def refused: Boolean = code / 100 == 4 && code != 408 && code != 429
+  /**
+   * It will not, and has not: a refusal that lasts until somebody changes something. A token that
+   * ran out, a conflict, and anything that does not say what became of the write are none.
+   */
+  def refused: Boolean = code / 100 == 4 && !Set(401, 408, 409, 429)(code)

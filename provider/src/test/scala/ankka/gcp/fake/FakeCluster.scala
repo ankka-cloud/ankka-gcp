@@ -1,6 +1,6 @@
 package ankka.gcp.fake
 
-import ankka.gcp.cluster.Cluster
+import ankka.gcp.cluster.{Cluster, ClusterError}
 import ankka.gcp.contract.{CloudRequest, Ref, Spec, Status}
 import ankka.gcp.google.SecretBytes
 
@@ -30,6 +30,11 @@ final class FakeCluster(clock: Clock) extends Cluster:
   /** Run between the provider learning that a Secret is not there and its offering one. */
   var beforeCreate: () => Unit = () => ()
 
+  /** What an offer is answered by an API server that will not have it, tried or meant. */
+  var refusingCreate: Option[Int] = None
+  private def admit(): Unit       =
+    refusingCreate.foreach(code => throw ClusterError("offering the Secret", code))
+
   /** After a Secret is written, before the provider knows: where it may stop. */
   var afterWrite: () => Unit = () => ()
 
@@ -50,6 +55,9 @@ final class FakeCluster(clock: Clock) extends Cluster:
 
   def delete(ref: Ref): Unit = held.remove(ref): Unit
 
+  /** The watch ends, as an informer does on an error it will not go on from. */
+  def endWatch(): Unit = watcher = None
+
   def tellAgain(ref: Ref): Unit = watcher.foreach(_(ref))
 
   // ── the port ──────────────────────────────────────────────────────────────
@@ -66,11 +74,13 @@ final class FakeCluster(clock: Clock) extends Cluster:
 
   def secretThere(namespace: String, name: String): Boolean =
     secretCalls += "create" -> name
+    admit()
     secrets.contains(namespace -> name)
 
   def createSecret(namespace: String, name: String, entries: Map[String, SecretBytes]): Created =
     beforeCreate()
     secretCalls += "create" -> name
+    admit()
     if secrets.contains(namespace -> name) then Created.Exists
     else
       secrets(namespace -> name) = entries.view.mapValues(text).toMap
@@ -93,8 +103,9 @@ final class FakeCluster(clock: Clock) extends Cluster:
         afterWrite()
         Patched.Patched
 
-  def tryPatch(namespace: String, name: String, entries: Set[String]): Unit =
+  def tryPatch(namespace: String, name: String, entries: Set[String]): Patched =
     secretCalls += "patch" -> name
+    if secrets.contains(namespace -> name) then Patched.Patched else Patched.Absent
 
   def watch(changed: Ref => Unit): Watch =
     watcher = Some(changed)

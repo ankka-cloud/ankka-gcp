@@ -21,12 +21,13 @@
 // provider's and Google Cloud's clocks are one); the limit of ten; several buckets under one
 // credential (a grant, no storage credential made); a second provider (the install runs one).
 //
-// mirrors: issue in provider/src/main/scala/ankka/gcp/plan/CredentialPlan.scala 58fe1538ffbe
+// mirrors: issue in provider/src/main/scala/ankka/gcp/plan/CredentialPlan.scala 395789df9c58
 // mirrors: ended in provider/src/main/scala/ankka/gcp/plan/CredentialPlan.scala ccc01c8c9794
-// mirrors: place in provider/src/main/scala/ankka/gcp/exec/Executor.scala aaf40dff5ca8
+// mirrors: place in provider/src/main/scala/ankka/gcp/exec/Executor.scala 6a5cc15852da
 //
 // check: asContractReads violates secretNeverEnded
 // check: probeWithTime violates secretNeverEnded
+// check: endsWhatMayBeWritten violates secretNeverEnded
 // check: asPlanned holds secretNeverEnded
 // check: withoutProbe holds secretNeverEnded
 module credential {
@@ -36,6 +37,8 @@ module credential {
   // A fulfilment whose secret was already there carries a report time, as the scripted cloud
   // provider's does.
   const CONFLICT_SETS_TIME: bool
+  // A write that was made, and not answered for, is taken for a refusal, and its credential ended.
+  const ENDS_UNSAID: bool
   const MAXGEN: int
   const MAXKEYS: int
   const MAXT: int
@@ -168,6 +171,16 @@ module credential {
     secret' = secret, now' = now,
   }
 
+  // Executor: the API server wrote it, and the answer was lost or a later try was refused. Nothing is
+  // known of it, so nothing is ended and nothing is said.
+  action unsaid = all {
+    doing == "replace" or (doing == "offer" and secret == -1),
+    secret' = held,
+    creds' = if (ENDS_UNSAID) creds.replaceAt(held, { made: creds[held].made, working: false }) else creds,
+    doing' = "idle", held' = -1,
+    wanted' = wanted, asked' = asked, inPlace' = inPlace, reportedAt' = reportedAt, now' = now,
+  }
+
   // Executor: an offer was taken, so every other storage credential is in no secret and is ended.
   action endOthers = all {
     doing == "taken",
@@ -204,7 +217,7 @@ module credential {
   }
 
   action step = any {
-    raise, delete, apply, stop, tick, found, make, write, unwritten, endOthers, report, refused, endEarlier,
+    raise, delete, apply, stop, tick, found, make, write, unwritten, unsaid, endOthers, report, refused, endEarlier,
   }
 
   // rotation.feature and bucket-credential.feature: the storage credential in the secret works.
@@ -212,14 +225,17 @@ module credential {
 }
 
 module asContractReads {
-  import credential(PROBE = false, CONFLICT_SETS_TIME = true, MAXGEN = 3, MAXKEYS = 4, MAXT = 8, GRACE = 2).*
+  import credential(PROBE = false, CONFLICT_SETS_TIME = true, ENDS_UNSAID = false, MAXGEN = 3, MAXKEYS = 4, MAXT = 8, GRACE = 2).*
 }
 module probeWithTime {
-  import credential(PROBE = true, CONFLICT_SETS_TIME = true, MAXGEN = 3, MAXKEYS = 4, MAXT = 8, GRACE = 2).*
+  import credential(PROBE = true, CONFLICT_SETS_TIME = true, ENDS_UNSAID = false, MAXGEN = 3, MAXKEYS = 4, MAXT = 8, GRACE = 2).*
 }
 module asPlanned {
-  import credential(PROBE = true, CONFLICT_SETS_TIME = false, MAXGEN = 3, MAXKEYS = 4, MAXT = 8, GRACE = 2).*
+  import credential(PROBE = true, CONFLICT_SETS_TIME = false, ENDS_UNSAID = false, MAXGEN = 3, MAXKEYS = 4, MAXT = 8, GRACE = 2).*
 }
 module withoutProbe {
-  import credential(PROBE = false, CONFLICT_SETS_TIME = false, MAXGEN = 3, MAXKEYS = 4, MAXT = 8, GRACE = 2).*
+  import credential(PROBE = false, CONFLICT_SETS_TIME = false, ENDS_UNSAID = false, MAXGEN = 3, MAXKEYS = 4, MAXT = 8, GRACE = 2).*
+}
+module endsWhatMayBeWritten {
+  import credential(PROBE = true, CONFLICT_SETS_TIME = false, ENDS_UNSAID = true, MAXGEN = 3, MAXKEYS = 4, MAXT = 8, GRACE = 2).*
 }

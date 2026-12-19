@@ -3,7 +3,7 @@ package ankka.gcp
 import ankka.gcp.cluster.Fabric8Cluster
 import ankka.gcp.exec.Executor
 import ankka.gcp.google.RestGoogleCloud
-import io.fabric8.kubernetes.client.KubernetesClientBuilder
+import io.fabric8.kubernetes.client.Config
 import org.slf4j.LoggerFactory
 
 import java.time.Instant
@@ -11,6 +11,7 @@ import scala.util.control.NonFatal
 
 object Main:
 
+  /** Where the Deployment's probes ask. */
   private val Port = 8080
 
   def main(args: Array[String]): Unit =
@@ -21,11 +22,12 @@ object Main:
         sys.exit(1)
       case Right(settings) =>
         val clock    = () => Instant.now()
-        val client   = new KubernetesClientBuilder().build()
+        val client   = Fabric8Cluster.client(Config.autoConfigure(null))
         val cluster  = Fabric8Cluster(client)
         val executor = Executor(settings, RestGoogleCloud(settings.account), cluster, clock)
         val provider = Provider(cluster, executor, clock)
-        val health   = Health(Port, () => provider.alive, () => provider.ready)
+        val health   =
+          Health(args.headOption.fold(Port)(_.toInt), () => provider.alive, () => provider.ready)
         Runtime.getRuntime.addShutdownHook(Thread(() =>
           provider.stop()
           client.close()

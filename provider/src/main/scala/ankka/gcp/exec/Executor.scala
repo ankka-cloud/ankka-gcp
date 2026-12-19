@@ -266,8 +266,8 @@ final class Executor(
   // model:start place
   /**
    * Make a storage credential and put it in the Secret. Its secret is held here, between Google
-   * Cloud's answer and the one write, and nowhere else. One the API server refuses to write is in
-   * no Secret and is ended; one it may have written, though it did not say so, is not.
+   * Cloud's answer and the write, and nowhere else. It is ended when it is known to be in no
+   * Secret, and never when it may be in this one: a write nobody answered may have been made.
    */
   private def issue(
       namespace: String,
@@ -280,18 +280,26 @@ final class Executor(
       _    <- admitted(namespace, secretName, how)
       made <- google.createStorageKey(identity).left.map(limited(identity, held))
       entries = Map(AccessKeyEntry -> SecretBytes.of(made.key.id), SecretKeyEntry -> made.secret)
-      placed <- asked(how match
-        case Issue.Offer(_) => cluster.createSecret(namespace, secretName, entries)
-        case Issue.Replace  => replace(namespace, secretName, entries)).left.map { refusal =>
-        end(Vector(made.key.id)): Unit
-        refusal
-      }
-      issued <- (how, placed) match
-        case (Issue.Offer(_), Cluster.Created.Exists) =>
-          end(Vector(made.key.id)).map(_ => Issued.AlreadyThere)
-        case (Issue.Offer(endOnCreated), Cluster.Created.Created) =>
-          end(endOnCreated).map(_ => Issued.Placed(made.key.madeAt))
-        case (Issue.Replace, _) => Right(Issued.Placed(made.key.madeAt))
+      issued <- (how match
+        case Issue.Offer(_) => offer(namespace, secretName, entries)
+        case Issue.Replace  => replace(namespace, secretName, entries)
+      ) match
+        case Put.There =>
+          how match
+            case Issue.Offer(endOnCreated) =>
+              end(endOnCreated).map(_ => Issued.Placed(made.key.madeAt))
+            case Issue.Replace => Right(Issued.Placed(made.key.madeAt))
+        case Put.NotThere(None)          => end(Vector(made.key.id)).map(_ => Issued.AlreadyThere)
+        case Put.NotThere(Some(refusal)) =>
+          end(Vector(made.key.id)).left.foreach(error =>
+            log.warn(
+              "a storage credential of {} is in no Secret and still works: {}",
+              identity,
+              error
+            )
+          )
+          Left(GoogleError.Refused(refusal))
+        case Put.Unknown(error) => Left(GoogleError.Refused(error))
     yield issued
   // model:end place
 
@@ -302,7 +310,11 @@ final class Executor(
   private def admitted(namespace: String, secretName: String, how: Issue): Answer[Unit] = how match
     case Issue.Offer(_) => Right(())
     case Issue.Replace  =>
-      asked(cluster.tryPatch(namespace, secretName, Set(AccessKeyEntry, SecretKeyEntry)))
+      asked(
+        if cluster.tryPatch(namespace, secretName, Set(AccessKeyEntry, SecretKeyEntry)) ==
+            Cluster.Patched.Absent
+        then cluster.secretThere(namespace, secretName): Unit
+      )
 
   /**
    * What the API server refuses is the request's answer; what it could not do is another pass's.
@@ -312,29 +324,44 @@ final class Executor(
     catch case e: ClusterError if e.refused => Left(GoogleError.Refused(e.getMessage))
 
   /**
-   * Written until it is known to be: writing the same one again changes nothing. A `create` is
-   * never tried twice, since a conflict with its own first try would end what is in the Secret.
+   * Offered once and never twice: a conflict with its own first try would end what is in the
+   * Secret. With no clear answer the pass ends here, and the next finds whether the Secret is
+   * there.
    */
+  private def offer(namespace: String, secretName: String, entries: Map[String, SecretBytes]): Put =
+    try
+      cluster.createSecret(namespace, secretName, entries) match
+        case Cluster.Created.Created => Put.There
+        case Cluster.Created.Exists  => Put.NotThere(None)
+    catch case e: ClusterError if e.refused => Put.NotThere(Some(e.getMessage))
+
+  /** Written until it is known to be: writing the same one again changes nothing. */
   private def replace(
       namespace: String,
       secretName: String,
       entries: Map[String, SecretBytes]
-  ): Cluster.Created =
+  ): Put =
     @annotation.tailrec
-    def go(left: Int): Cluster.Created =
+    def go(left: Int, maybe: Boolean): Put =
       val written =
         try
-          Right(
-            cluster.patchSecret(namespace, secretName, entries.view.mapValues(Some(_)).toMap) match
-              case Cluster.Patched.Patched => Cluster.Created.Created
-              case Cluster.Patched.Absent  => cluster.createSecret(namespace, secretName, entries)
-          )
+          cluster.patchSecret(namespace, secretName, entries.view.mapValues(Some(_)).toMap) match
+            case Cluster.Patched.Patched => Right(true)
+            case Cluster.Patched.Absent  =>
+              // Another's, when it exists by now, and to be written over in its turn.
+              Right(
+                cluster.createSecret(namespace, secretName, entries) == Cluster.Created.Created
+              )
         catch case e: ClusterError => Left(e)
       written match
-        case Right(done)                       => done
-        case Left(e) if left > 1 && !e.refused => go(left - 1)
-        case Left(e)                           => throw e
-    go(3)
+        case Right(true)              => Put.There
+        case Right(false) if left > 1 => go(left - 1, maybe)
+        case Right(false) => throw ClusterError(s"replacing $namespace/$secretName", 409)
+        case Left(e) if e.refused && maybe => Put.Unknown(e.getMessage)
+        case Left(e) if e.refused          => Put.NotThere(Some(e.getMessage))
+        case Left(_) if left > 1           => go(left - 1, maybe = true)
+        case Left(e)                       => throw e
+    go(3, maybe = false)
 
   private def end(ids: Vector[String]): Answer[Unit] =
     each(ids)(google.deactivateStorageKey).map(_ => ())
@@ -439,6 +466,16 @@ object Executor:
 
     /** It was just answered, which others may have been waiting on. */
     case Answered(then_ : Next)
+
+  /** Whether a credential just made is in the Secret. */
+  private enum Put:
+    case There
+
+    /** It is in none: the Secret was there before, or the API server refused it, saying why. */
+    case NotThere(refusal: Option[String])
+
+    /** Refused, after a try that may have been written: it may be the one in use. */
+    case Unknown(refusal: String)
 
   private enum Issued:
     case Placed(at: Instant)
