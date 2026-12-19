@@ -103,7 +103,8 @@ generation on the bucket credential request. The provider makes a new storage cr
 it into the same secret, says which credential generation is now in place and when, and ends the
 previous one no sooner than the rotation grace after that. The moment is worked out from the
 fulfilment, so a provider that restarted in between still ends it. A storage credential that was
-made and never reached the secret is ended at the provider's next pass. Ending a storage
+made and never reached the secret is ended: at once when its request's first offer of the secret
+is taken, otherwise with the next rotation's grace. Ending a storage
 credential makes it stop working; it is never deleted.
 
 Google Cloud keeps at most ten storage credentials for one cloud identity, ended ones included.
@@ -300,7 +301,7 @@ Each is a scenario, or a row of an outline's examples, named above.
   (`bucket.feature`, `identity.feature`).
 - A bucket name another customer of Google Cloud holds: "Failed", naming the bucket; never adopted
   (`bucket.feature`).
-- A location Google Cloud does not know, or a soft-delete window it does not accept: "Failed" with
+- A location Google Cloud does not know, or anything else it refuses of a bucket: "Failed" with
   Google Cloud's reason (`answering.feature`).
 - Google Cloud is unreachable, or answers that it is overloaded or that a quota of calls is spent:
   "Waiting", saying on what, and tried again (`answering.feature`).
@@ -329,8 +330,10 @@ Each is a scenario, or a row of an outline's examples, named above.
 - **FR-003**: The provider MUST do nothing for a request whose fulfilment is acknowledged as it
   now is and says "Ready" or "Recovered", and MUST decide that from the request as the cluster
   holds it at that moment, never from a copy delivered earlier.
-- **FR-004**: Every fulfilment MUST say the cloud account and location the thing was made in, and
-  the provider's name and version.
+- **FR-004**: Every fulfilment MUST say the provider's name and version. From the first
+  fulfilment that says "Ready" or "Recovered" it MUST say the cloud account and location the thing
+  was made in, and every later fulfilment MUST go on saying them; a fulfilment before that says
+  neither.
 - **FR-005**: A fulfilment MUST say "Recovered" when what was asked for already existed for the
   request's subject before this request was first fulfilled, and keep saying so for later changes
   to the same request.
@@ -442,7 +445,8 @@ Each is a scenario, or a row of an outline's examples, named above.
 
 - **FR-040**: A wrapping key request MUST be fulfilled by letting the named cloud identity wrap
   and unwrap with the named key, only when that identity is the one the provider made for the same
-  subject; otherwise "Failed", naming the identity.
+  subject; otherwise "Failed", naming the identity. The subject's own identity not made yet is
+  "Waiting", naming it.
 
 **Install, identity and release**
 

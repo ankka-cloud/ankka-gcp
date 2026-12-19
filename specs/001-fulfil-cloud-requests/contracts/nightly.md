@@ -34,7 +34,7 @@ names a Google credential file.
 | 6 | `cluster-up.sh`: a zonal Standard cluster, Workload Identity on, labelled `ankka-nightly`, named with the run's id | yes |
 | 7 | `install.sh`: ankka's CRDs and `cloud-provider` component from the ankka checkout, the settings set to the test account with `ANKKA_CLOUD_ROTATION_GRACE=2m` and `ANKKA_CLOUD_KMS_KEY` empty (so ankka's plain bucket path stays plain; step 9 passes `NIGHTLY_KMS_KEY` as the `key` and `kmsKey` parameters of the requests it writes); this repository's component with the candidate image and the provider identity's annotation; wait for ready | yes |
 | 8 | ankka's suite, in the ankka checkout: `sbt -Dankka.cloud.external=$KUBECONFIG 'controlPlane/testOnly *CloudProviderClusterFeatures'` with the `ANKKA_CLOUD_*` of step 7 in the environment, `ANKKA_CLOUD_KMS_KEY` empty | yes |
-| 9 | this repository's suite: `sbt -Dankka.gcp.external=$KUBECONFIG 'provider/testOnly *FulfilmentCloudFeatures *InstallFeatures'` | yes |
+| 9 | this repository's suite: `sbt -Dankka.gcp.external=$KUBECONFIG -Dankka.gcp.run=<run number> 'provider/testOnly *FulfilmentCloudFeatures *InstallFeatures'` | yes |
 | 10 | upload both suites' reports; write each scenario's result to the job summary | no |
 | 11 | `cluster-down.sh`, `if: always()` | yes |
 
@@ -78,7 +78,8 @@ derives every expected name from the mapped subject. It checks in Google Cloud i
 | an identity may or may not do something to a secret or a key | the call made with a token for that service account, by impersonation |
 | a public bucket is read by anyone | an unsigned GET of `publicUrl` |
 | the provider made no call that deletes | the test account's audit log for the provider's identity over the run, filtered to delete methods: none |
-| a stop between two steps | offline only; nightly the provider's pod is deleted once mid-suite, by the workflow's identity, and every request still ends `Ready` |
+| a stop between two steps | offline only (the table below). The one real restart is `rotation.feature`'s restart inside the grace, where `CloudWorld` deletes the provider's pod, as the runner and never as the provider, and waits for the Deployment to be ready |
+| a grace of an hour, and 59 minutes of it | scaled to the settings' grace: the two minutes of step 7, and one second short of it |
 | the provider runs as its workload identity and holds no Google key (`install.feature`) | the audit log's principal for the run's calls is `NIGHTLY_PROVIDER_IDENTITY`; the pod has no key volume or variable; the image's files hold no service account key |
 
 Scenarios of `features/fulfilment/` a real cluster or account cannot pose. Every one runs offline

@@ -12,7 +12,7 @@ holds these to it.
 | `CloudRequest` | `namespace`, `name`, `generation: Long`, `resourceVersion`, `spec: Spec`, `status: Option[Status]` |
 | `Spec` | `provider`, `kind`, `subject: Subject`, `credentialGeneration: Long` (0 when absent), `parameters: Map[String, String]` |
 | `Subject` | `project`, `service` (empty for a project's own request) |
-| `Status` | `observedGeneration: Option[Long]`, `phase`, `detail: Option[String]`, `account`, `location`, `credentialGeneration: Option[Long]`, `credentialReportedAt: Option[Instant]`, `recovered: Boolean`, `providerVersion`, `outputs: Map[String, String]` |
+| `Status` | `observedGeneration: Option[Long]`, `phase`, `detail: Option[String]`, `account: Option[String]`, `location: Option[String]`, `credentialGeneration: Option[Long]`, `credentialReportedAt: Option[Instant]`, `recovered: Boolean`, `providerVersion`, `outputs: Map[String, String]` |
 | `Kind` | `identity`, `secret-access`, `secret-sync`, `bucket`, `bucket-credential`, `wrapping-key`; anything else is `Unknown(text)` |
 | `Phase` | `Waiting`, `Ready`, `Recovered`, `Failed` |
 

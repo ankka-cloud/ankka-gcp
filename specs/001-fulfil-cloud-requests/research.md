@@ -432,3 +432,18 @@ this build finds.
 ## Measurements
 
 *(the build writes here)*
+
+## Design finished
+
+2026-12-19: the person proceeded with 2 findings above LOW, after the third round of analyze:
+
+- MEDIUM: FR-004 said every fulfilment carries the cloud account and location, against the rule
+  that they are set from the first `Ready` or `Recovered` (spec.md FR-004, tasks.md T022).
+- MEDIUM: contracts/nightly.md described deleting the provider's pod mid-suite, which no task
+  built, and did not say how the cloud suite restarts the provider (contracts/nightly.md, T071).
+
+The remediation analyze gave for each was applied in the same commit, with eight of the round's
+ten LOW ones; those edits were not analysed again. Left as they are: the title of
+`rotation.feature`'s "a storage credential made and never written is ended at the next pass"
+(its steps are right; changing a title is a scenario change) and the state diagram in
+data-model.md, whose paragraph below it states the rule.
