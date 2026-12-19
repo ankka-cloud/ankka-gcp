@@ -28,7 +28,9 @@ Names are in [names.md](names.md); the pass and its failures in research R12.
 1. `serviceAccounts.get` the derived id. Absent: `serviceAccounts.create` with the description.
    Present with another subject's description: `Failed` naming the id.
 2. `serviceAccounts.getIamPolicy`; add `roles/iam.workloadIdentityUser` for
-   `serviceAccount:<account>.svc.id.goog[<namespace>/<serviceAccount>]` when missing.
+   `serviceAccount:<account>.svc.id.goog[<namespace>/<serviceAccount>]` when missing, and take that
+   role from every other member of this account's clusters: the one named before, when a request comes
+   to name another.
 3. For each fulfilled `bucket` request of the same subject in the namespace: grant
    `roles/storage.objectUser` on its bucket when missing.
 4. `Ready` or `Recovered` by the rule above (Every kind), outputs
@@ -40,7 +42,9 @@ Names are in [names.md](names.md); the pass and its failures in research R12.
    `roles/cloudkms.cryptoKeyEncrypterDecrypter` on the key when missing.
 2. `buckets.get` the derived name. Absent: `buckets.insert` with every setting. Ours: `buckets.patch`
    the settings that differ; a different location is `Failed` (moved). Another project's, or 403:
-   `Failed`: `the bucket name <name> is held outside this account`.
+   `Failed`: `the bucket name <name> is held outside this account`, followed, on a 403, by
+   ` (Google Cloud says: <its reason>)`: a role the provider lacks is refused in the same way, and only
+   the reason tells them apart.
 3. Settings: location; versioning; soft delete (`softDeleteDays` × 86400 seconds, 0 for none);
    CORS (the origins, `GET`, `PUT`, `HEAD`, any request header, `ETag` exposed, 3600 s) or none;
    one lifecycle rule deleting a noncurrent version after `noncurrentVersionDays`, or none; the
@@ -72,6 +76,15 @@ Another `bucket-credential` request naming the identity: checked only in the fir
 holder is the request with a credential generation in its status, else the older by
 `creationTimestamp`, then by name; the other is `Failed`: `the identity <identity> already has the
 storage credential of <namespace>/<name>`.
+
+A Secret the API server refuses to write, because it is immutable or an admission policy forbids it, is
+`Failed`: `patching the Secret <namespace>/<name>: the API server answered <code>`, tried again every
+retry interval. It is asked by a dry-run `patch` before a credential is made, so none is spent; one
+refused only when it is written is ended at once. An answer that does not say whether it was written (a
+timeout, a 5xx) ends nothing. What the credential in place replaced ends at its own grace all the same.
+
+A request done at its generation, with only an ending owed, says nothing new whatever Google Cloud
+answers: the ending is tried again.
 
 The Secret has the label `app.kubernetes.io/managed-by: ankka-gcp`, type `Opaque`, entries
 `ANKKA_S3_ACCESS_KEY` (the key's access id) and `ANKKA_S3_SECRET_KEY`.

@@ -476,8 +476,12 @@ this build finds.
   asked for again within seconds could be seen absent, acknowledged as being made, and then refused as
   existing, so that it ended `Ready`. Seen absent and refused as existing in one pass, it was there
   before: the acknowledgement is taken back and the next pass says `Recovered`.
-- **The sweep's label** was designed as the test account's own id. Renamed `ankka-nightly` by the
-  person's decision, 2026-12-19; `contracts/nightly.md` follows.
+- **The sweep's label** is `ankka-nightly`, the person's decision, 2026-12-19.
+- **What the review found** (2026-12-19), each held by a test now: an outage during a restart took
+  credentials long in place from `Ready` to `Waiting`, and ankka holds a service back for that; a
+  provider whose first watch failed stayed up doing nothing; and a Secret that refuses to be written
+  spent an identity's ten credentials in five minutes. The contract page gained three rules with the
+  person's agreement.
 - **`workflow_dispatch` is offered only for a workflow on the default branch**, so `nightly.yml`
   cannot be started from this branch (T078) until it has merged once; its steps are scripts, run by
   hand meanwhile.

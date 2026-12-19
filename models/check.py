@@ -102,7 +102,7 @@ def mirrors(model: pathlib.Path, record: bool) -> list[str]:
                     f"beside it ({recorded or 'never recorded'} -> {now}).\n"
                     f"  Read the region and the action of the model it stands for. If what the code "
                     f"does changed, change the model and run `just models`.\n"
-                    f"  Then, and only then, `python3 models/check.py --record`. See .claude/rules/models.md."
+                    f"  Then, and only then, `python3 models/check.py --record`. The top of this file says what recording means."
                 )
             rewritten.append(line)
     if seen == 0:
