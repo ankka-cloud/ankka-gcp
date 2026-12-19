@@ -458,7 +458,7 @@ abstract class FulfilmentSteps(world: World) extends GherkinSuite("../features/f
   When("the cloud provider starts again")(() => world.offline(unstoppable).start())
   Then("the cloud account holds one cloud identity for {string}") { (name: String) =>
     val email = emailOf(service(name))
-    assert(world.identityThere(email))
+    eventually("the identity is there")(world.identityThere(email))
     eventually("the identity is bound")(
       world.actsAs(world.namespace(service(name)), service(name).service, email)
     )
@@ -485,7 +485,7 @@ abstract class FulfilmentSteps(world: World) extends GherkinSuite("../features/f
     (says: String, name: String) =>
       assertEquals(status.phase, Some(phase(says)), s"$status")
       assertEquals(status.outputs("identity"), emailOf(service(name)))
-      assert(world.identityThere(status.outputs("identity")))
+      eventually("the identity is there")(world.identityThere(status.outputs("identity")))
   }
   Then(
     "the fulfilment gives the annotations that bind the ServiceAccount {string} to the cloud identity"

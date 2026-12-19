@@ -95,6 +95,38 @@ class ExecutorSuite extends munit.FunSuite:
     assert(google.buckets(bucketName).policy.grants(Roles.ObjectUser, memberOf(reports)))
   }
 
+  test("an account there before, but not shown yet, is recovered and not called this request's") {
+    val here = Here()
+    import here.*
+    pass(identity)
+    cluster.delete(identity.ref)
+    google.readsBehind = 1
+    assertEquals(pass(identity), Next.Soon)
+    assertEquals(status(identity).phase, Some(Phase.Waiting))
+    assert(!status(identity).detail.get.startsWith("making "), s"${status(identity)}")
+    executor.pass(identity.ref)
+    assertEquals(status(identity).phase, Some(Phase.Recovered))
+    assertEquals(google.accounts.size, 1)
+  }
+
+  test("an account this request set out to make before it stopped stays its own") {
+    val here = Here()
+    import here.*
+    google.after = call => if call == Call.CreateServiceAccount then throw Stopped()
+    // Not `intercept`, which lets what nothing may catch go by.
+    val stopped =
+      try
+        pass(identity)
+        false
+      catch case _: Stopped => true
+    assert(stopped)
+    google.after = _ => ()
+    google.readsBehind = 1
+    executor.pass(identity.ref)
+    executor.pass(identity.ref)
+    assertEquals(status(identity).phase, Some(Phase.Ready))
+  }
+
   test("whichever of the identity and the bucket is second, the grant is made") {
     for first <- Vector(identity, bucketRequest()) do
       val here = Here()

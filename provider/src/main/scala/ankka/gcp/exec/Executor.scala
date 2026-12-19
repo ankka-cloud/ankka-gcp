@@ -180,6 +180,11 @@ final class Executor(
           go(now.copy(status = Some(status)), rest, issued)
         case action :: rest =>
           perform(now, action) match
+            // Seen absent, and yet there when it was to be made, in one pass: it was there before this
+            // request, and Google Cloud had not shown it yet. That it was being made is taken back, so
+            // that the next pass finds it as what it is.
+            case Left(error: GoogleError.AlreadyExists) if makes(action) =>
+              say(now.copy(status = request.status), sayOf(request, error))
             case Left(error)   => say(now, sayOf(now, error))
             case Right(result) => go(now, rest, result.orElse(issued))
         case Nil =>
@@ -189,6 +194,10 @@ final class Executor(
             case (Report.OnIssue(placed, _), Some(Issued.Placed(at))) => say(now, placed(at))
             case (Report.OnIssue(_, already), _)                      => say(now, already)
     go(request, decision.actions.toList, None)
+
+  private def makes(action: Action): Boolean = action match
+    case _: Action.MakeIdentity | _: Action.MakeBucket => true
+    case _                                             => false
 
   private def perform(request: CloudRequest, action: Action): Answer[Option[Issued]] =
     action match
