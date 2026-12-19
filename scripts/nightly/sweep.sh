@@ -51,8 +51,8 @@ remove() {
     cluster) gcloud container clusters delete "$name" --location "$more" --quiet ;;
     bucket) gcloud storage rm --recursive "gs://$name" --quiet ;;
     key)
-      [ "$more" = INACTIVE ] || gcloud storage hmac update "$name" --deactivate || return 1
-      gcloud storage hmac delete "$name"
+      { [ "$more" = INACTIVE ] || gcloud storage hmac update "$name" --deactivate; } &&
+        gcloud storage hmac delete "$name"
       ;;
     members)
       case $name in
@@ -63,7 +63,12 @@ remove() {
     account) gcloud iam service-accounts delete "$name" --quiet ;;
     secret) gcloud secrets delete "$name" --quiet ;;
     image) gcloud artifacts docker images delete "$name" --delete-tags --quiet ;;
-  esac >"$listed/said.$$" 2>&1 || { echo "could not remove a $what:" >&2; cat "$listed/said.$$" >&2; return 1; }
+  esac >"$listed/said.$$" 2>&1 && return 0
+  # Google Cloud goes on listing for a while what an earlier sweep removed.
+  grep -qiE 'already deleted|not found|does not exist|NOT_FOUND|HTTPError 404' "$listed/said.$$" && return 0
+  echo "could not remove a $what:" >&2
+  cat "$listed/said.$$" >&2
+  return 1
 }
 export -f remove
 export listed

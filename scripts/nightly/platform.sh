@@ -23,4 +23,3 @@ for file in authorities service-ca-bundle; do
   done
 done
 kubectl wait --for condition=ready --timeout 2m clusterissuer/ankka-cluster clusterissuer/ankka-service
-

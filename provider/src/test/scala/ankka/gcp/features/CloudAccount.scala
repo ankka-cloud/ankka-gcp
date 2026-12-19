@@ -176,21 +176,26 @@ final class CloudAccount(val id: String):
 
   // ── the account's own log ─────────────────────────────────────────────────
 
-  /** The administrative calls a principal has made since a moment, by the name of each method. */
+  /** The administrative calls a principal has made since a moment, every page of them. */
   def callsOf(principal: String, since: Instant): Vector[JsonNode] =
-    val body = obj { b =>
-      b.putArray("resourceNames").add(s"projects/$id")
-      b.put("pageSize", 1000)
-      b.put(
-        "filter",
-        s"""logName:"cloudaudit.googleapis.com" AND timestamp>="$since" AND protoPayload.authenticationInfo.principalEmail="$principal""""
-      )
-    }
-    runner("POST", "https://logging.googleapis.com/v2/entries:list", Some(body)).json
-      .path("entries")
-      .elements
-      .asScala
-      .toVector
+    @annotation.tailrec
+    def pages(from: Option[String], read: Vector[JsonNode]): Vector[JsonNode] =
+      val body = obj { b =>
+        b.putArray("resourceNames").add(s"projects/$id")
+        b.put("pageSize", 1000)
+        from.foreach(b.put("pageToken", _))
+        b.put(
+          "filter",
+          s"""logName:"cloudaudit.googleapis.com" AND timestamp>="$since" AND protoPayload.authenticationInfo.principalEmail="$principal""""
+        )
+      }
+      val page =
+        runner("POST", "https://logging.googleapis.com/v2/entries:list", Some(body)).json
+      val all = read ++ page.path("entries").elements.asScala
+      Option(page.path("nextPageToken").asText("")).filter(_.nonEmpty) match
+        case None => all
+        case more => pages(more, all)
+    pages(None, Vector.empty)
 
 object CloudAccount:
   val mapper: ObjectMapper = ObjectMapper()

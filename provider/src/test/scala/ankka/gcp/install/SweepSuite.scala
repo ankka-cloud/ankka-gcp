@@ -102,3 +102,62 @@ class SweepSuite extends munit.FunSuite:
     ).!(ProcessLogger(_ => ()))
     assertEquals(exit, 1)
   }
+
+  /** A whole sweep with a `gcloud` that lists the fixtures and removes as it is told to answer. */
+  private def swept(answer: String): (Int, Vector[String], String) =
+    val here = Files.createTempDirectory("gcloud")
+    val log  = here.resolve("log")
+    val stub = here.resolve("gcloud")
+    Files.writeString(
+      stub,
+      s"""#!/usr/bin/env bash
+         |fixtures=${Sources.root.resolve("provider/src/test/resources/sweep/marked")}
+         |case "$$*" in
+         |  "projects describe"*) cat $$fixtures/project.json ;;
+         |  "container clusters list"*) cat $$fixtures/clusters.json ;;
+         |  "storage buckets list"*) cat $$fixtures/buckets.json ;;
+         |  "iam service-accounts list"*) cat $$fixtures/accounts.json ;;
+         |  "storage hmac list"*) cat $$fixtures/keys.json ;;
+         |  "secrets list"*) cat $$fixtures/secrets.json ;;
+         |  "artifacts docker images list"*) cat $$fixtures/images.json ;;
+         |  "projects get-iam-policy"*) cat $$fixtures/project-policy.json ;;
+         |  "kms keys get-iam-policy"*) cat $$fixtures/key-policy.json ;;
+         |  *) echo "$$*" >> $log; $answer ;;
+         |esac
+         |""".stripMargin
+    )
+    stub.toFile.setExecutable(true): Unit
+    val said = StringBuilder()
+    val exit = Process(
+      Seq("scripts/nightly/sweep.sh"),
+      Sources.root.toFile,
+      "PATH"                  -> s"$here:${sys.env("PATH")}",
+      "NIGHTLY_ACCOUNT"       -> "acme-test",
+      "NIGHTLY_REGISTRY"      -> "r",
+      "NIGHTLY_KMS_KEY"       -> "k",
+      "CLOUDSDK_CORE_PROJECT" -> "acme-test"
+    ).!(ProcessLogger(l => said.append(l + "\n"): Unit))
+    val done = if Files.exists(log) then Files.readAllLines(log).asScala.toVector else Vector.empty
+    (exit, done, said.toString)
+
+  test("each thing chosen is removed, a credential before the account it is of") {
+    val (exit, done, said) = swept("exit 0")
+    assertEquals(exit, 0, said)
+    def at(what: String) = done.indexWhere(_.startsWith(what))
+    assert(
+      done.contains("storage rm --recursive gs://acme-shop-reports-ae7cc739 --quiet"),
+      s"$done"
+    )
+    assert(done.contains("storage hmac update GOOG1 --deactivate"), s"$done")
+    assert(!done.contains("storage hmac update GOOG2 --deactivate"), s"$done")
+    assert(at("storage hmac delete GOOG1") < at(s"iam service-accounts delete $made"), s"$done")
+    assert(!done.exists(d => d.contains("billing-export") || d.contains("ak-by-hand")), s"$done")
+  }
+
+  test("what is gone already is swept; what cannot be removed fails the sweep, and says so") {
+    val (gone, _, said) = swept("echo 'HTTPError 400: Key is already deleted.' >&2; exit 1")
+    assertEquals(gone, 0, said)
+    val (refused, _, why) = swept("echo 'PERMISSION_DENIED' >&2; exit 1")
+    assertNotEquals(refused, 0)
+    assert(why.contains("PERMISSION_DENIED"), why)
+  }
