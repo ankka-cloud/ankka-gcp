@@ -81,3 +81,88 @@
 - **Left to tooling:** scalafmt, `-Wunused:all` with `-Werror`.
 - **Tests run:** the offline suites with `-Dankka.cluster.tests=off`, on JDK 25: 202 tests, 201 passed. The one failure is in `SweepSuite`'s uncommitted test, written to the working tree while this review ran; it is not part of `HEAD`. `models/check.py --mirrors` passes. The faults marked "reproduced" were shown by a scratch program over the repository's own stand-ins, outside the tree, and by starting `Main` against a closed local port.
 - **Not run:** the k3s suite, the image build, the model search, `just check`, and anything against Google Cloud.
+
+## Second round
+
+**Range:** `7f87d1f...705cf0d`, the fixes of the review above.
+**Verdict:** Request changes
+**What it does:** answers the first round: no status is written over a credential that is in place, the process exits when it cannot watch, a refused Secret is asked about by a dry run before a credential is made, and the sweep can be repeated.
+**Should it exist:** yes, because each fix answers a fault that was reproduced. Two of them stop short of what they claim, and looking at the write path again showed one fault the first round missed.
+**Read:** in full: the diff, `Executor.scala`, `Provider.scala`, `Schedule.scala`, `Main.scala`, `Health.scala`, `Fabric8Cluster.scala`, `Answering.scala`, `CredentialPlan.scala`, `Observed.scala`, `Policy.scala`, `RestGoogleCloud.scala`, `CloudRequest.scala`, the model, `contracts/fulfilment.md`, `sweep.sh`, `sweep-select.py`. In part: `ExecutorSuite`, the requirements of `spec.md`, the README. Outside the repository: the bytecode of fabric8 7.9.0's informer. `plan.md` and `tasks.md` were not read again.
+**Size:** 33 files besides this report, +526 -126 lines.
+
+### Blocking
+
+- `provider/src/main/scala/ankka/gcp/exec/Executor.scala:285` (with `:335`) — issue (blocking): a credential that is in the Secret can be ended. `replace` tries three times, and only the last error decides. When the first patch is written but its answer is lost, and the next try is refused, `asked` sees a refusal and `issue` ends the credential the Secret now holds. Reproduced with the stand-ins (written, code 0, then 403): the Secret holds the second credential, that one is inactive, and the request is `Failed` at generation 1. The service loses its bucket until a later try succeeds, and for as long as the refusal lasts. Before the fix nothing was ended here. The contract page says an answer that does not say whether it was written "ends nothing". `refused` also takes in 401, 403 and 409, which can be passing. The model does not find this, because its `unwritten` always leaves the Secret as it was.
+  Suggestion: in `replace`, once any try has ended without a definite answer, a later refusal must not end the credential: report it, but let `issue` end only when every try was refused. This needs the next finding's change too, since fabric8 hides the first answer. Add the order to `ExecutorSuite`, and to the model a write that is made and then read as refused.
+  Resolved: once a write has gone unanswered, a refusal that follows is reported and ends nothing; 401 and 409 are no refusals; the order is in `ExecutorSuite`, and the model has it as an instance that must violate, dc7d67b
+
+- `provider/src/main/scala/ankka/gcp/Main.scala:24` (with `cluster/Fabric8Cluster.scala:74`, `exec/Executor.scala:290`) — issue (blocking): a first credential can be ended while it is the one in the Secret, and the request then says `Ready`. The comment on `replace` says a `create` is never tried twice, but fabric8 tries it again itself: the client is built with its default of ten retries, on a 5xx and on a dropped connection, for `POST` as well. Reproduced against a local HTTP server: one `createSecret` sent two `POST`s, after a 500 and after a dropped connection, and returned `Exists` from the 409 of the second. If the first was written, `issue` ends the credential just made, which is the one in the Secret, and answers `Ready` with no report time. Nothing looks at it again, so the service has a dead credential under a `Ready` status until a person reissues it. One lost answer is enough. This predates the fixes; the first round missed it.
+  Suggestion: build the client with `requestRetryBackoffLimit` 0, since the executor and the schedule already try again. A `create` with no clear answer then throws, and the next pass finds the Secret there and ends nothing. Hold it with a test that drops the first `POST` and counts the requests.
+  Resolved: the client sends every request once, and is built in one place; `ClientSuite` counts the requests after a 500, a 503, a 429 and a dropped connection, dc7d67b
+
+### Should fix
+
+- `provider/src/main/scala/ankka/gcp/plan/CredentialPlan.scala:60` — issue (non-blocking): the earlier credential still outlives its grace when what stops the next one is a bucket. `ended` is reached only after `refused`, `missing` and `holder`. Reproduced: rotated to 2, raised to 3 with a bucket not made yet, fifty hours later both credentials are active. SC-003 promises otherwise, and the contract page now says the earlier one "ends at its own grace all the same". A failing grant, which runs before the ending, has the same effect. Suggestion: put `ended` first in every decision for a request with a credential in place, beside the `Failed` or `Waiting` it reports.
+  Resolved: the ending comes first in every decision for a request with a credential in place, dc7d67b
+
+- `provider/src/main/scala/ankka/gcp/exec/Executor.scala:305` — issue (non-blocking): the dry run does not ask about a Secret that is gone. `tryPatch` discards `Absent`, so a replacement whose `create` is refused makes a credential and ends it on every pass. Reproduced: ten spent, and the request stuck at the limit. The contract page says none is spent. Suggestion: when the trial patch finds nothing, try the `create` as a dry run, as `secretThere` does. (if-minor)
+  Resolved: a trial patch that finds nothing is followed by a trial `create`, dc7d67b
+
+- `provider/src/main/scala/ankka/gcp/exec/Executor.scala:294` (with `:330`) — issue (non-blocking): a replacement is reported as placed when it was not. If the patch finds no Secret and the `create` then finds one, `replace` returns `Exists` and `(Issue.Replace, _)` reads it as placed. Reproduced: the Secret holds another writer's value, the request is `Ready` at generation 2, and the earlier credential is due to end. This predates the fixes; `sync` was mended for the same order. Suggestion: patch once more on `Exists`, as another turn of the loop. (if-minor)
+  Resolved: another's is written over on the next turn of the loop, dc7d67b
+
+- `scripts/nightly/sweep.sh:68` — issue (non-blocking): "gone already" is accepted from commands that remove nothing. `set-iam-policy` is refused whole when any member "does not exist", and the sweep now counts that as swept. Reproduced with a stand-in `gcloud` answering that: `swept 8 thing(s)`, exit 0. The project's policy would then keep every dead member, night after night, with nothing said. Suggestion: leave `members` out of the tolerance.
+  Resolved: `members` is outside the tolerance, and a test holds it, e72ae5e
+
+- `provider/src/main/scala/ankka/gcp/Provider.scala:30` — issue (non-blocking): no test holds the new liveness. Nothing in the suites reads `alive`, so removing `watch.forall(_.running)` leaves them green. Suggestion: with `FakeCluster`, close the watch under a started `Provider` and assert that `alive` turns false, and that it stays true after `stop()`.
+  Resolved: `ProviderSuite` ends the watch under a started provider, dc7d67b
+
+- `provider/src/test/scala/ankka/gcp/MainSuite.scala:12` — issue (non-blocking): the suite binds the fixed port 8080 through `Main`. On a machine where something listens there, `Health` throws before the watch is tried, and the test fails for another reason. Suggestion: let the port be given to `Main`, 0 in the test. (if-minor)
+  Resolved: `Main` takes a port, and the test gives it 0, dc7d67b
+
+### Nits
+
+- `provider/src/main/scala/ankka/gcp/exec/Executor.scala:286` — nitpick (non-blocking): when ending a refused credential fails, the error is dropped without a log line, and a working credential nobody holds is left unsaid.
+  Resolved: it is logged, dc7d67b
+- `specs/001-fulfil-cloud-requests/contracts/fulfilment.md:80` — nitpick (non-blocking): the page gives one wording, `patching the Secret`, and one probe, a dry-run `patch`. A first credential is probed with a `create` and answered `offering the Secret <namespace>/<name>: …`.
+  Resolved: the page gives both, fe06562
+
+### Questions
+
+- `provider/src/main/scala/ankka/gcp/exec/Executor.scala:53` — thought: an ending that Google Cloud refuses for good, such as a role taken away, is now seen only in the log. That follows the contract page, and a status would hold services back. A line in `docs/limitations.md` or the README would tell an administrator where to look.
+  Answered: `docs/limitations.md` says where it shows, fe06562
+
+### The first round's resolutions
+
+| Finding | Holds |
+|---|---|
+| A `Ready` credential turned `Waiting` after a restart | yes: no path from an error in looking or ending writes a status for a request that is done, and the ending is tried again |
+| The first watch that cannot be opened | yes |
+| Ten credentials spent on a refused Secret | in part: an immutable or forbidden Secret that exists costs none; the ending it added can end the one in use (first blocking finding), and an absent Secret still costs ten |
+| The old label in the history | yes: no tree and no message of the 28 commits in `main..HEAD` holds it. `refs/backup` and `refs/original` still do, locally; a push of the branch does not send them, `--mirror` would |
+| The earlier credential never ended | in part: yes at the limit of ten or a refused Secret, no when a bucket is missing or refused |
+| The ServiceAccount named before | yes |
+| A 403 read as another customer's bucket | yes |
+| `sync` and a Secret that goes | yes |
+| One page of the log | yes, by reading; it runs only against a real project |
+| The sweep's silent failure | yes for a credential; the tolerance added with it is too wide |
+| T078, the workflow's first run | cannot be judged yet: there is no pull request to name it in |
+| The nits | yes; the actions pinned by tag are left, with a reason |
+| Whether the informer can stop for good | yes: `isRunning` is false once the reflector has stopped, and stays true while it reconnects, so an outage of the API server does not by itself restart the pod. Untested |
+| `softDeleteDays` | yes |
+
+### Praise
+
+- `provider/src/main/scala/ankka/gcp/plan/CredentialPlan.scala:59` — praise: deciding a finished request first, with nothing to say, removes the whole class of fault and not only the reported case.
+- `provider/src/test/scala/ankka/gcp/cluster/ProviderClusterSuite.scala:204` — praise: the dry run is held against a real API server and an immutable Secret, under the provider's own grant.
+
+### Checks applied
+
+- **General checklist:** all groups but Data and migrations, Performance and Dependencies, which the diff does not touch. The bundled reference file was not opened.
+- **Language skills:** `pr-review-scala` in full. `models/check.py` changes one message, so no Python skill was loaded. Shell by the general groups.
+- **Project rules:** `CLAUDE.md` and the contract page. There is no `REVIEW.md`.
+- **Every language's samples:** not applicable, as in the first round: no page here has a language sample, and the fixes add none.
+- **Left to tooling:** scalafmt, `-Wunused:all` with `-Werror`.
+- **Tests run:** `provider/test` with `-Dankka.cluster.tests=off`: 248 passed, 12 ignored. `models/check.py --mirrors` passes. Faults marked "reproduced" were shown by a scratch program outside the tree, over the repository's stand-ins and its real `Fabric8Cluster` against a local server, and by the sweep with a stand-in `gcloud`.
+- **Not run:** the k3s suite, the model search, `just check`, the image build, and anything against Google Cloud.
