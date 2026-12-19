@@ -22,11 +22,18 @@ What this provider does not do, and what it does in a way you might not expect.
 - An identity may have ten, deactivated ones counted. The tenth replacement is `Failed` until an
   administrator deletes inactive ones.
 - A new one can take up to a minute to work everywhere, and a deactivated one some minutes to stop.
+  Seconds are usual.
 - The one before is ended a minute after the rotation grace, not at it.
 - If the provider stops after making one and before writing it, and the service is then deleted and
   applied again so that its Secret is found already there, the spare one works until the next
   replacement's grace has passed. It is in no Secret, and counts toward the ten.
 - One `bucket-credential` request per identity. A second is `Failed`, naming the first.
+
+## Identities
+
+- A Kubernetes ServiceAccount can act as its new identity about a minute after the request says
+  `Ready`: Google Cloud takes that long to act on the binding. A service that starts sooner and calls
+  Google Cloud as its identity must try again. Its storage credential does not wait for this.
 
 ## Buckets
 

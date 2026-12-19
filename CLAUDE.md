@@ -92,5 +92,10 @@ for spec work, `feat(001): ...`. Pull request bodies follow `.github/pull_reques
   release (`scripts/nightly/platform.sh`). (2026-12-19)
 - A full disk on the machine shows as evicted pods in k3s and as whatever they served: look at
   `kubectl describe nodes` for DiskPressure before reading a suite's failure. (2026-12-19)
+- A service account is shown by IAM's reads, by IAM's policies and by Cloud Storage at different
+  moments, seconds apart, and each says so in other words and codes. A new call that names an account
+  needs its "not found" read as "not yet" in `google/Wire.scala`. (2026-12-19)
+- GitHub offers `workflow_dispatch` only for a workflow on the default branch: a new one is tried by
+  running its scripts by hand. (2026-12-19)
 - `ankka-testkit` carries a `logback-test.xml`, so this build names its own by a system property.
   (2026-12-19)

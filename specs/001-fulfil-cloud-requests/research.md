@@ -490,9 +490,37 @@ this build finds.
 - **The credential model is searched exhaustively** (T006): `asPlanned` and `withoutProbe` hold in
   every reachable state at their bounds (TLC), not only in simulation.
 
+- **The base image carries private keys**: GnuTLS compiles its published self-test keys into
+  `libgnutls`. The install scenario therefore looks for a Google key file in the whole image, and for
+  any private key in what this repository adds to it.
+
 ## Measurements
 
-*(the build writes here)*
+From whole nights run by hand against a real project, 2026-12-19: the workflow's steps in its order,
+from a maintainer's machine, since GitHub starts a workflow by hand only once it is on `main`.
+
+| What | Measured | Held to |
+|---|---|---|
+| ankka's suite, external mode, real Google Cloud | 12 run, 0 failed, 10 stopped at the scripted provider's records; 1 min 50 s | SC-001 |
+| this repository's fulfilment scenarios | 62 run, 0 failed, 2 rows left to the offline suite; 22 min, most of it real rotation graces | SC-001 |
+| one service, applied to every request `Ready` | 6 to 14 s; 14 s when Google Cloud had not yet shown the account | ankka's 60 s; SC-002's two minutes |
+| an ended credential refused by its bucket | within 15 s of the provider ending it, which is a minute after the grace | SC-003's five minutes |
+| a new credential works | at once, or within 3 s | 90 s |
+| a ServiceAccount may act as its new identity | 58 to 75 s | 7 min |
+| a changed entry in the cluster's Secret | the answer within 3 s of the request | SC-008's minute |
+| from a bare cluster to the provider ready, by `install.sh` | 54 s, cert-manager and the rest of ankka's needs included | SC-007's thirty minutes |
+| a project prepared by `prepare.sh` | about 3 min | |
+| the cluster | 4 min 35 s to make, 5 min 15 s to remove, 30 min in all for a whole night | |
+| the sweep after a full night | 23 things in 23 s, eight at once (286 in 13 min, one at a time) | SC-010 |
+
+**The cost** (SC-010), an estimate from those times and not a bill: two spot `e2-standard-2` nodes and
+the cluster's fee for about half an hour are some ten pence a night, so a few pounds a month, against a
+budget alert of fifty.
+
+**Two faults only the real cloud showed**, both in how long Google Cloud takes to show a new service
+account, and both now held by offline tests: the conflict read as this request's own making, and Cloud
+Storage's 404 for an account IAM already shows. The second failed ankka's own "deleted and applied
+again" scenario on one night in three.
 
 ## Design finished
 
