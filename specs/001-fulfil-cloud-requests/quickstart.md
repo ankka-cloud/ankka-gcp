@@ -7,6 +7,7 @@ shows are in [contracts/](contracts/) and the features.
 
 ```bash
 just hooks                    # once per clone
+npm ci --prefix models        # once per clone, for `just models`
 sbt test                      # decisions, names, the contract's shape, the features against the
                               # in-memory Google Cloud, and k3s under ankka's shipped grant (Docker)
 just check                    # features, glossary and spec agree: 0 findings
@@ -27,8 +28,8 @@ sbt -Dankka.features.only="rotation.feature" 'provider/testOnly *FulfilmentFeatu
 
 ```bash
 sbt provider/Docker/publishLocal
-kubectl kustomize kustomization/components/provider      # needs contract/cloud-provider beside it:
-kubectl kustomize provider/src/test/resources/install    # the test overlay that composes both
+kubectl kustomize provider/src/test/resources/install    # ankka's component, with this one beside it
+scripts/release-file.sh 0.1.0                            # what a release attaches
 ```
 
 Expected: one Deployment and the annotated ServiceAccount beyond ankka's component, and nothing else.
@@ -45,6 +46,7 @@ Needs a Google Cloud project that holds nothing else, a GKE cluster with Workloa
 4. Write a request by hand:
 
    ```bash
+   kubectl create namespace ankka-shop
    kubectl apply -f provider/src/test/resources/requests/reports-identity.yaml
    kubectl apply -f provider/src/test/resources/requests/reports-bucket.yaml
    kubectl get cres -A        # Kind, Provider, Phase: Ready

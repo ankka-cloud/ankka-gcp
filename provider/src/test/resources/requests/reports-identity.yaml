@@ -1,0 +1,12 @@
+# An identity for the service `reports` of the project `shop`, as ankka's operator asks for it.
+apiVersion: ankka.cloud/v1alpha1
+kind: CloudResource
+metadata:
+  name: reports-identity
+  namespace: ankka-shop
+spec:
+  provider: gcp
+  kind: identity
+  subject: { project: shop, service: reports }
+  parameters:
+    serviceAccount: reports

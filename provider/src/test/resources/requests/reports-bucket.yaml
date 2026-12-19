@@ -1,0 +1,19 @@
+# Its bucket, in the installation's own location: a request with a `location` names another.
+apiVersion: ankka.cloud/v1alpha1
+kind: CloudResource
+metadata:
+  name: reports-bucket
+  namespace: ankka-shop
+spec:
+  provider: gcp
+  kind: bucket
+  subject: { project: shop, service: reports }
+  parameters:
+    purpose: service
+    location: ""
+    versioning: "false"
+    softDeleteDays: "0"
+    corsOrigins: ""
+    kmsKey: ""
+    namePrefix: ""
+    noncurrentVersionDays: ""

@@ -119,6 +119,23 @@ class ContractShapeSuite extends munit.FunSuite:
     assertEquals(request.status.get.outputs("bucket"), "acme-shop-reports-ae7cc739")
   }
 
+  test("the requests kept to be written by hand are ones the definition admits and a plan reads") {
+    for file <- Vector("reports-identity", "reports-bucket") do
+      val resource = Serialization.unmarshal(
+        getClass.getResourceAsStream(s"/requests/$file.yaml"),
+        classOf[GenericKubernetesResource]
+      )
+      assertEquals(resource.getApiVersion, CloudRequest.ApiVersion)
+      assertEquals(resource.getKind, CloudRequest.ResourceKind)
+      val node = ObjectMapper().valueToTree[JsonNode](resource.getAdditionalProperties)
+      assertEquals(fields(node), Set("spec"))
+      assert(fields(node.path("spec")).subsetOf(CloudRequest.SpecFields))
+      assert(node.at("/spec/parameters").elements.asScala.forall(_.isTextual))
+      val request = CloudRequest.read(resource)
+      assert(Kind.known.contains(request.spec.kind))
+      assert(ankka.gcp.plan.Ask.of(request.spec).isRight, file)
+  }
+
   test("a kind ankka adds later is read as what it is called") {
     assertEquals(Kind.of("database"), Kind.Unknown("database"))
   }
