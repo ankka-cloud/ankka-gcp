@@ -1,0 +1,19 @@
+# The cloud provider for Google Cloud: its workload, and the binding of the identity it runs under.
+#
+# Applied beside ankka's `cloud-provider` component, which ships the namespace, the ServiceAccount,
+# the one grant every provider runs under and the settings. This adds nothing to any of them but one
+# annotation. An overlay sets the image's registry and version, and the annotation's value:
+#
+#   components:
+#     - github.com/ankka-cloud/ankka//kustomization/components/cloud-provider?ref=v0.21.0
+#     - github.com/ankka-cloud/ankka-gcp//kustomization/components/provider?ref=v<version>
+#   images:
+#     - name: ankka-gcp
+#       newName: ghcr.io/ankka-cloud/ankka-gcp
+#       newTag: "<version>"
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - deployment.yaml
+patches:
+  - path: serviceaccount.yaml

@@ -8,6 +8,9 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -15,11 +18,50 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - id: ankka
+        run: echo "tag=v$(sed -n 's/^ *val ankka *= *"\(.*\)"$/\1/p' project/Dependencies.scala)" >> "$GITHUB_OUTPUT"
+      # ankka at the release whose contract this provider implements, for the check that contract/
+      # is that release's own files. Inside the workspace, where checkout may write.
+      - uses: actions/checkout@v7
+        with:
+          repository: ankka-cloud/ankka
+          ref: ${{ steps.ankka.outputs.tag }}
+          path: target/ankka
+      - run: scripts/contract-sync.sh --check
+        env:
+          ANKKA_CHECKOUT: target/ankka
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
           cache: sbt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: models/package-lock.json
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: extractions/setup-just@v4
+      - run: just check
+      - run: uv run --no-project --with pyyaml python .github/workflows-check.py
+      - run: npm ci --prefix models
+      # quint fetches its evaluator from GitHub's releases with no token, and a runner shares the limit
+      # on those requests with every other job at its address (QNT516, 2026-12-19). Fetched here with
+      # this job's token, at the version the pinned quint names, and put where quint looks first.
+      - name: quint's evaluator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(grep -rhoE "QUINT_EVALUATOR_VERSION = '[^']+'" models/node_modules/@informalsystems/quint/dist | head -1 | cut -d"'" -f2)"
+          test -n "$version" || { echo "::error::quint names its evaluator's version another way now"; exit 1; }
+          to="$HOME/.quint/rust-evaluator-$version"
+          mkdir -p "$to"
+          gh release download "evaluator/$version" --repo informalsystems/quint \
+            --pattern quint_evaluator-x86_64-unknown-linux-gnu.tar.gz --output - | tar -xz -C "$to"
+          test -x "$to/quint_evaluator" || { ls -lR "$to"; exit 1; }
+      - run: python3 models/check.py
       - uses: sbt/setup-sbt@v1
       - uses: ./.github/actions/maven-central-mirror
-      - run: sbt scalafmtCheckAll scalafmtSbtCheck compile test
+      # The image first: the cluster suite runs it.
+      - run: sbt scalafmtCheckAll scalafmtSbtCheck compile provider/Docker/publishLocal test

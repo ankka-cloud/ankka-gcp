@@ -1,0 +1,7 @@
+# What an administrator's overlay composes, from this repository's own copies: ankka's component as
+# vendored, and this repository's beside it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+components:
+  - ../../../../../contract/cloud-provider
+  - ../../../../../kustomization/components/provider

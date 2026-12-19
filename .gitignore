@@ -22,3 +22,5 @@ kubeconfig*
 *.crt
 *credentials*.json
 *service-account*.json
+models/node_modules/
+models/_apalache-out/

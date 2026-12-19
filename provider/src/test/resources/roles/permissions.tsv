@@ -1,0 +1,23 @@
+# What each role the README lists holds that the provider uses, read on 2026-12-19 from
+# https://docs.cloud.google.com/iam/docs/roles-permissions. The nightly run reads them again
+# (scripts/nightly/roles-check.sh).
+roles/storage.admin	storage.buckets.create
+roles/storage.admin	storage.buckets.get
+roles/storage.admin	storage.buckets.getIamPolicy
+roles/storage.admin	storage.buckets.setIamPolicy
+roles/storage.admin	storage.buckets.update
+roles/storage.hmacKeyAdmin	storage.hmacKeys.create
+roles/storage.hmacKeyAdmin	storage.hmacKeys.list
+roles/storage.hmacKeyAdmin	storage.hmacKeys.update
+roles/iam.serviceAccountAdmin	iam.serviceAccounts.create
+roles/iam.serviceAccountAdmin	iam.serviceAccounts.get
+roles/iam.serviceAccountAdmin	iam.serviceAccounts.getIamPolicy
+roles/iam.serviceAccountAdmin	iam.serviceAccounts.setIamPolicy
+roles/resourcemanager.projectIamAdmin	resourcemanager.projects.get
+roles/resourcemanager.projectIamAdmin	resourcemanager.projects.getIamPolicy
+roles/resourcemanager.projectIamAdmin	resourcemanager.projects.setIamPolicy
+roles/iam.roleAdmin	iam.roles.create
+roles/iam.roleAdmin	iam.roles.get
+roles/secretmanager.secretAccessor	secretmanager.versions.access
+roles/cloudkms.admin	cloudkms.cryptoKeys.getIamPolicy
+roles/cloudkms.admin	cloudkms.cryptoKeys.setIamPolicy
