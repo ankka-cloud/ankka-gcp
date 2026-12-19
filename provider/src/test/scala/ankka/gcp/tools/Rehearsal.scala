@@ -5,8 +5,6 @@ import ankka.gcp.exec.Executor
 import ankka.gcp.fake.{FakeGoogleCloud, RealClock}
 import ankka.gcp.{Provider, Settings, Sources}
 import io.fabric8.kubernetes.client.{Config, KubernetesClientBuilder}
-import org.testcontainers.k3s.K3sContainer
-import org.testcontainers.utility.DockerImageName
 
 import java.nio.file.{Files, Path, Paths}
 import scala.sys.process.*
@@ -29,16 +27,7 @@ object Rehearsal:
 
   def main(args: Array[String]): Unit =
     val kubeconfig: Path = Paths.get(args.head).toAbsolutePath
-    val k3s              = new K3sContainer(DockerImageName.parse(ProviderClusterSuite.K3s))
-    // Testcontainers' own command, and a kubelet that evicts nothing from a laptop whose disk is
-    // nearly full: what it evicts first is the authority every service's certificate comes from.
-    k3s.setCommand(
-      "server",
-      "--disable=traefik",
-      s"--tls-san=${k3s.getHost}",
-      "--kubelet-arg=eviction-hard=nodefs.available<1%,imagefs.available<1%",
-      "--kubelet-arg=image-gc-high-threshold=100"
-    )
+    val k3s              = ProviderClusterSuite.container()
     k3s.start()
     Files.writeString(kubeconfig, k3s.getKubeConfigYaml)
     def run(command: String*): Unit =

@@ -507,7 +507,7 @@ from a maintainer's machine, since GitHub starts a workflow by hand only once it
 | an ended credential refused by its bucket | within 15 s of the provider ending it, which is a minute after the grace | SC-003's five minutes |
 | a new credential works | at once, or within 3 s | 90 s |
 | a ServiceAccount may act as its new identity | 58 to 75 s | 7 min |
-| a changed entry in the cluster's Secret | the answer within 3 s of the request | SC-008's minute |
+| a changed entry in the cluster's Secret | the answer within 1.5 s of the request | SC-008's minute |
 | from a bare cluster to the provider ready, by `install.sh` | 54 s, cert-manager and the rest of ankka's needs included | SC-007's thirty minutes |
 | a project prepared by `prepare.sh` | about 3 min | |
 | the cluster | 4 min 35 s to make, 5 min 15 s to remove, 30 min in all for a whole night | |

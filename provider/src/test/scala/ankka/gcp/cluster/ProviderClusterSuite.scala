@@ -49,7 +49,7 @@ class ProviderClusterSuite extends munit.FunSuite:
   private def config = Config.fromKubeconfig(k3s.getKubeConfigYaml)
 
   override def beforeAll(): Unit = if !munitIgnore then
-    k3s = new K3sContainer(DockerImageName.parse(ProviderClusterSuite.K3s))
+    k3s = ProviderClusterSuite.container()
     k3s.start()
     admin = new KubernetesClientBuilder().withConfig(config).build()
     for file <- Vector(
@@ -368,6 +368,22 @@ class ProviderClusterSuite extends munit.FunSuite:
 object ProviderClusterSuite:
   /** The release ankka's own suites run on, so the two see one API server. */
   val K3s: String = "rancher/k3s:v1.35.1-k3s1"
+
+  /**
+   * Testcontainers' own command, and a kubelet that evicts nothing from a machine whose disk is
+   * nearly full: its thresholds are shares of the whole disk, and what it does about them reads as
+   * a provider that never became ready.
+   */
+  def container(): K3sContainer =
+    val k3s = new K3sContainer(DockerImageName.parse(K3s))
+    k3s.setCommand(
+      "server",
+      "--disable=traefik",
+      s"--tls-san=${k3s.getHost}",
+      "--kubelet-arg=eviction-hard=nodefs.available<1%,imagefs.available<1%",
+      "--kubelet-arg=image-gc-high-threshold=100"
+    )
+    k3s
 
   /** A client with the token a pod of the provider's would carry, and so its grant. */
   def asProvider(admin: KubernetesClient, bare: Config): KubernetesClient =
