@@ -39,77 +39,29 @@ repository and branch it runs for, and holds no key.
 
 ## Preparing a project, once
 
-Use a project that holds nothing else, with a budget alert on it. **The sweep removes every bucket and
-service account a provider made, so never do this to a project that holds an installation**: the label
-below is what it goes by, and it refuses a project without it.
+Use a project that holds nothing else, with billing on and a budget alert. As its owner, signed in with
+`gcloud`, and an administrator of this repository, signed in with `gh`:
 
 ```bash
-PROJECT=…            # the project's id
-REGION=…             # NIGHTLY_LOCATION
-REPOSITORY=ankka-cloud/ankka-gcp
-NUMBER=$(gcloud projects describe $PROJECT --format='value(projectNumber)')
-WORKFLOW=nightly-workflow@$PROJECT.iam.gserviceaccount.com
-PROVIDER=ankka-gcp@$PROJECT.iam.gserviceaccount.com
-
-gcloud projects update $PROJECT --update-labels ankka-nightly=true
-gcloud services enable --project $PROJECT \
-  storage.googleapis.com iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com \
-  cloudresourcemanager.googleapis.com secretmanager.googleapis.com cloudkms.googleapis.com \
-  container.googleapis.com artifactregistry.googleapis.com logging.googleapis.com
+scripts/nightly/prepare.sh <project id> [region] [zone]
 ```
 
-**Who the workflow is.** Only this repository's `main`, and a run a person started, may sign in. A run
-started by hand on a branch carries that branch's name, so the condition is on the event.
+It can be run again: what is there is left. **Never run it on a project that holds an installation.**
+It labels the project `ankka-nightly=true`, and that label is what lets the sweep remove every bucket
+and service account a provider made there. What it makes:
 
-```bash
-gcloud iam workload-identity-pools create github --project $PROJECT --location global
-gcloud iam workload-identity-pools providers create-oidc github --project $PROJECT \
-  --location global --workload-identity-pool github \
-  --issuer-uri https://token.actions.githubusercontent.com \
-  --attribute-mapping 'google.subject=assertion.sub,attribute.repository=assertion.repository' \
-  --attribute-condition "assertion.repository == '$REPOSITORY' && (assertion.event_name == 'workflow_dispatch' || (assertion.event_name == 'schedule' && assertion.ref == 'refs/heads/main'))"
+| Piece | For |
+|---|---|
+| the interfaces | what the provider, the cluster and the suites call |
+| `nightly-workflow`, a service account | what the workflow acts as: it makes and removes clusters, pushes the image, acts as whoever the provider made things for, reads the log of calls, and sweeps |
+| `github`, a workload identity pool and provider | how GitHub signs in as it with no key: only this repository, and only its `main` on schedule or a run a person started |
+| `ankka-gcp`, a service account | what the provider runs as, with the README's roles and no other |
+| your own right to act as the project's service accounts | running the suites from your own machine |
+| `nightly`, an image registry; `nightly/wrapping`, a Cloud KMS key | the image under test; the wrapping key. A key can never be deleted, so it is made once |
+| the nine variables | what the workflow reads |
 
-gcloud iam service-accounts create nightly-workflow --project $PROJECT
-gcloud iam service-accounts add-iam-policy-binding $WORKFLOW --project $PROJECT \
-  --role roles/iam.workloadIdentityUser \
-  --member "principalSet://iam.googleapis.com/projects/$NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/$REPOSITORY"
-```
-
-**What the workflow may do**: make and remove clusters, push the image, read and act in what the
-provider made as whoever it was made for, read the log of calls, and sweep.
-
-```bash
-for role in container.admin artifactregistry.repoAdmin storage.admin storage.hmacKeyAdmin \
-  secretmanager.admin iam.serviceAccountAdmin iam.serviceAccountTokenCreator iam.serviceAccountUser \
-  resourcemanager.projectIamAdmin logging.viewer; do
-  gcloud projects add-iam-policy-binding $PROJECT --member serviceAccount:$WORKFLOW \
-    --condition None --role roles/$role
-done
-```
-
-**What the provider may do** is what the README says, and nothing more. Follow its steps 2, 3 and 4
-for `$PROVIDER`, the wrapping key's role included.
-
-**What the runs use and never remove**:
-
-```bash
-gcloud artifacts repositories create nightly --project $PROJECT --location $REGION \
-  --repository-format docker
-gcloud kms keyrings create nightly --project $PROJECT --location $REGION
-gcloud kms keys create wrapping --project $PROJECT --location $REGION --keyring nightly \
-  --purpose encryption
-gcloud kms keys add-iam-policy-binding wrapping --project $PROJECT --location $REGION \
-  --keyring nightly --member serviceAccount:$WORKFLOW --role roles/cloudkms.admin
-```
-
-A cluster's nodes pull the image as the project's default compute service account, which needs
-`roles/artifactregistry.reader` on the project where an organisation policy does not grant it.
-
-Then set the nine variables, on the repository and never in it:
-
-```bash
-gh variable set NIGHTLY_ACCOUNT --repo $REPOSITORY --body "$PROJECT"   # and the other eight
-```
+The provider's binding to its ServiceAccount in the cluster waits for the project's first cluster,
+which makes the workload pool it names: `install.sh` makes sure of it on every run.
 
 ## Without a cloud
 

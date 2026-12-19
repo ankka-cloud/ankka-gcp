@@ -42,5 +42,6 @@ YAML
 
 scripts/nightly/platform.sh
 kubectl wait --for condition=established --timeout 60s crd/cloudresources.ankka.cloud
+scripts/nightly/bind-provider.sh "$NIGHTLY_ACCOUNT" "$NIGHTLY_PROVIDER_IDENTITY"
 kubectl apply --server-side -k "$overlay"
 kubectl -n ankka-cloud-provider rollout status deployment/ankka-gcp --timeout 5m
