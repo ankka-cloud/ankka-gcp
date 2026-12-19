@@ -455,14 +455,29 @@ this build finds.
 - **Role contents** (T064): read from Google's role reference on 2026-12-19. Every permission the
   provider's calls need is in a role `contracts/install.md` lists; `roles/storage.admin` holds no
   `hmacKeys` permission, so `roles/storage.hmacKeyAdmin` is needed beside it.
-- **Verify 3, 4, 5, 11, 12** need a real project and are settled by the first run against one: the
-  error at the limit of ten (recognised by its words, or by the identity already having ten), what a
-  disabled version answers (`FAILED_PRECONDITION` is read as no value), the error while a service
-  account is not yet visible (read as "not yet"), the sweep's deletions, and the organisation
-  policies. Google documents that deleting a service account deletes its HMAC keys, which may go on
-  working for five minutes; the sweep ends them first.
-- **Verify 9, egress**: ankka's zero-trust policies are per project namespace and none selects
-  `ankka-cloud-provider`; the first run against a real cluster confirms it.
+- **Settled against a real project, 2026-12-19** (T080):
+  - *Verify 3*: at the limit `hmacKeys.create` answers 400, reason `invalid`, "Service account HMAC key
+    limit reached". Deactivated keys count toward the ten.
+  - *Verify 4*: `versions/latest:access` answers 400 `FAILED_PRECONDITION` for a latest version that is
+    disabled and for one that is destroyed.
+  - *Verify 5*: a policy that names a service account made a moment ago is refused with "Service account
+    … does not exist", and IAM's own read of the account can answer 404 for some seconds after it
+    shows it once. Cloud Storage lags behind IAM: `hmacKeys.list` and `.create` answer 404 "Service
+    Account … not found" for an account IAM already shows. The design had not foreseen the list.
+  - *Verify 7*: a preflight from the admitted origin asking to send `content-type` and `x-amz-date` is
+    answered, and one from another origin is not.
+  - *Verify 9*: the provider reaches Google's interfaces and the metadata server from
+    `ankka-cloud-provider` with ankka's component as shipped.
+  - *Verify 11*: the sweep ends and deletes credentials, then accounts, then buckets' remains, and the
+    same names are made again by the next run with no trouble.
+  - *Verify 6 and 12* stay as documented by Google and stated in `docs/limitations.md` and the README:
+    neither the policy's bound nor an organisation's policies were reached.
+- **A thing there before but not yet shown** (T072): an account deleted from the cluster's requests and
+  asked for again within seconds could be seen absent, acknowledged as being made, and then refused as
+  existing, so that it ended `Ready`. Seen absent and refused as existing in one pass, it was there
+  before: the acknowledgement is taken back and the next pass says `Recovered`.
+- **The sweep's label** was designed as the test account's own id. Renamed `ankka-nightly` by the
+  person's decision, 2026-12-19; `contracts/nightly.md` follows.
 - **`workflow_dispatch` is offered only for a workflow on the default branch**, so `nightly.yml`
   cannot be started from this branch (T078) until it has merged once; its steps are scripts, run by
   hand meanwhile.

@@ -48,10 +48,19 @@ final class CloudInstall(kubeconfig: String) extends AutoCloseable:
     val image = container.getImage
     val id    = Seq("docker", "create", "--platform", "linux/amd64", image).!!.trim
     try
-      val files = java.lang.ProcessBuilder("docker", "export", id).start()
-      try assert(!KeyScan.holdsKey(files.getInputStream), s"$image holds a Google key")
-      finally files.destroy()
+      // A key file nowhere in it; and no private key of any kind in what this repository adds to the
+      // base, whose TLS library carries the keys it tests itself with.
+      assert(!scan(KeyScan.KeyFile, "docker", "export", id), s"$image holds a Google key file")
+      assert(
+        !scan(KeyScan.AnyKey, "docker", "cp", s"$id:/opt/docker", "-"),
+        s"$image holds a private key in /opt/docker"
+      )
     finally Seq("docker", "rm", id).!(ProcessLogger(_ => ())): Unit
+
+  private def scan(what: scala.util.matching.Regex, command: String*): Boolean =
+    val files = java.lang.ProcessBuilder(command*).start()
+    try KeyScan.holds(what, files.getInputStream)
+    finally files.destroy()
 
   def close(): Unit =
     world.close()
@@ -60,22 +69,26 @@ final class CloudInstall(kubeconfig: String) extends AutoCloseable:
 object CloudInstall:
   def named(): Option[CloudInstall] = CloudWorld.external.map(CloudInstall(_))
 
-/** Looks through bytes for a service account's key: its file's own mark, or the key itself. */
+/** Looks through bytes for a service account's key file, or for any private key. */
 object KeyScan:
 
-  // A header alone is not a key: every library that reads one carries the text.
-  private val Key =
+  /** As Google writes one: JSON, with its kind, and the key with its line ends spelt out. */
+  val KeyFile: scala.util.matching.Regex =
+    """"type"\s*:\s*"service_account"|-----BEGIN (RSA )?PRIVATE KEY-----\\n[A-Za-z0-9+/]{40}""".r
+
+  /** A header alone is not a key: every library that reads one carries the text. */
+  val AnyKey: scala.util.matching.Regex =
     """"type"\s*:\s*"service_account"|-----BEGIN (RSA )?PRIVATE KEY-----(\\n|\s)+[A-Za-z0-9+/]{40}""".r
 
   private val Window  = 1 << 22
   private val Overlap = 1 << 10
 
-  def holdsKey(bytes: java.io.InputStream): Boolean =
+  def holds(what: scala.util.matching.Regex, bytes: java.io.InputStream): Boolean =
     @annotation.tailrec
     def look(before: String): Boolean =
       val next = bytes.readNBytes(Window)
       if next.isEmpty then false
       else
         val text = before + String(next, java.nio.charset.StandardCharsets.ISO_8859_1)
-        if Key.findFirstIn(text).isDefined then true else look(text.takeRight(Overlap))
+        if what.findFirstIn(text).isDefined then true else look(text.takeRight(Overlap))
     look("")
