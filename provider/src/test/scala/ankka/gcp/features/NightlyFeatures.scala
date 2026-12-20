@@ -41,7 +41,11 @@ class NightlyFeatures extends GherkinSuite("../features/nightly"):
     val named =
       workflow.path("env").properties.asScala.filter(_.getKey.startsWith("NIGHTLY_")).toVector
     assertEquals(named.size, 9)
-    named.foreach(v => assertEquals(v.getValue.asText, s"$${{ vars.${v.getKey} }}"))
+    // What names the project is hidden from a public log; where it is, is not a name.
+    val (places, names) =
+      named.partition(v => Set("NIGHTLY_LOCATION", "NIGHTLY_ZONE")(v.getKey))
+    places.foreach(v => assertEquals(v.getValue.asText, s"$${{ vars.${v.getKey} }}"))
+    names.foreach(v => assertEquals(v.getValue.asText, s"$${{ secrets.${v.getKey} }}"))
   }
 
   // ── this repository's own scenarios ───────────────────────────────────────
@@ -105,8 +109,8 @@ class NightlyFeatures extends GherkinSuite("../features/nightly"):
     assertEquals(
       auth.path("with").properties.asScala.map(p => p.getKey -> p.getValue.asText).toMap,
       Map(
-        "workload_identity_provider" -> "${{ vars.NIGHTLY_WORKLOAD_IDENTITY_PROVIDER }}",
-        "service_account"            -> "${{ vars.NIGHTLY_WORKFLOW_IDENTITY }}"
+        "workload_identity_provider" -> "${{ secrets.NIGHTLY_WORKLOAD_IDENTITY_PROVIDER }}",
+        "service_account"            -> "${{ secrets.NIGHTLY_WORKFLOW_IDENTITY }}"
       )
     )
     assertEquals(workflow.at("/permissions/id-token").asText, "write")
@@ -114,7 +118,13 @@ class NightlyFeatures extends GherkinSuite("../features/nightly"):
   Then("the repository holds no Google key, as a file or as a secret of its own") { () =>
     assertEquals(exit, 0)
     // The check itself: a workflow with a key, or a secret, is refused.
-    for line <- Vector("credentials_json: x", "x: ${{ secrets.GOOGLE_KEY }}") do
+    for line <- Vector(
+        "credentials_json: x",
+        "x: ${{ secrets.GOOGLE_KEY }}",
+        // Hidden in the nightly run, where they are needed, and read nowhere else.
+        "x: ${{ secrets.NIGHTLY_ACCOUNT }}"
+      )
+    do
       val directory = Files.createTempDirectory("workflows")
       Files.writeString(directory.resolve("w.yml"), s"on: workflow_dispatch\njobs: {}\n$line\n")
       assertEquals(check(directory.toString), 1, line)

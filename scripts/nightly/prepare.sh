@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepares a Google Cloud project for the nightly run, and sets the repository's nine variables.
+# Prepares a Google Cloud project for the nightly run, and sets the nine values the repository holds.
 #
 #   scripts/nightly/prepare.sh <project id> [region] [zone]
 #
@@ -106,15 +106,18 @@ gcloud projects describe "$project" --format=json |
     -H "Authorization: Bearer $(gcloud auth print-access-token)" \
     "https://cloudresourcemanager.googleapis.com/v3/projects/$project?updateMask=labels"
 
-say "The repository's variables"
+say "What names the project, on the repository"
+# Secrets, though none is a credential: the run's log is public and GitHub hides nothing else from its
+# first line on.
+set_name() { printf %s "$2" | gh secret set "$1" --repo "$repository"; }
 set_variable() { gh variable set "$1" --repo "$repository" --body "$2"; }
-set_variable NIGHTLY_ACCOUNT "$project"
-set_variable NIGHTLY_ACCOUNT_NUMBER "$number"
+set_name NIGHTLY_ACCOUNT "$project"
+set_name NIGHTLY_ACCOUNT_NUMBER "$number"
 set_variable NIGHTLY_LOCATION "$region"
 set_variable NIGHTLY_ZONE "$zone"
-set_variable NIGHTLY_WORKLOAD_IDENTITY_PROVIDER \
+set_name NIGHTLY_WORKLOAD_IDENTITY_PROVIDER \
   "projects/$number/locations/global/workloadIdentityPools/github/providers/github"
-set_variable NIGHTLY_WORKFLOW_IDENTITY "$workflow"
-set_variable NIGHTLY_PROVIDER_IDENTITY "$provider"
-set_variable NIGHTLY_REGISTRY "$region-docker.pkg.dev/$project/nightly"
-set_variable NIGHTLY_KMS_KEY "projects/$project/locations/$region/keyRings/nightly/cryptoKeys/wrapping"
+set_name NIGHTLY_WORKFLOW_IDENTITY "$workflow"
+set_name NIGHTLY_PROVIDER_IDENTITY "$provider"
+set_name NIGHTLY_REGISTRY "$region-docker.pkg.dev/$project/nightly"
+set_name NIGHTLY_KMS_KEY "projects/$project/locations/$region/keyRings/nightly/cryptoKeys/wrapping"

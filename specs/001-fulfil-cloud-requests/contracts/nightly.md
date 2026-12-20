@@ -4,9 +4,12 @@
 Never on `pull_request` or `push`. `concurrency: { group: nightly, cancel-in-progress: false }`.
 Permissions: `contents: read`, `id-token: write`.
 
-## Repository variables (names only; no value is in the tree)
+## What names the test account (names only; no value is in the tree)
 
-| Variable | Is |
+Held on the repository: `NIGHTLY_LOCATION` and `NIGHTLY_ZONE` as variables, the other seven as secrets.
+None of them is a credential.
+
+| Name | Is |
 |---|---|
 | `NIGHTLY_ACCOUNT` | the test account's id |
 | `NIGHTLY_ACCOUNT_NUMBER` | its number |
@@ -18,9 +21,11 @@ Permissions: `contents: read`, `id-token: write`.
 | `NIGHTLY_REGISTRY` | the Artifact Registry repository the candidate image is pushed to |
 | `NIGHTLY_KMS_KEY` | the wrapping key, in a key ring in `NIGHTLY_LOCATION` |
 
-There is no repository secret. `workflows-check.py` in CI fails a workflow that reads
-`secrets.` other than `GITHUB_TOKEN`, that signs in to Google Cloud under `pull_request`, or that
-names a Google credential file.
+There is no stored credential. The seven are secrets because the log is public and GitHub prints a
+step's environment before the step runs: masking by a step of the run shows them once.
+`workflows-check.py` in CI fails a workflow that reads any `secrets.` but `GITHUB_TOKEN` and, in
+`nightly.yml`, those seven; that takes one of them from a variable; that signs in to Google Cloud under
+`pull_request`; or that names a Google credential file.
 
 ## Steps
 
@@ -39,9 +44,8 @@ names a Google credential file.
 | 11 | `cluster-down.sh`, `if: always()` | yes |
 
 Steps 8 and 9 both run even when the first fails (`if: always()` after step 7 succeeded), so one
-night shows everything that is wrong. The first step masks the value of every `NIGHTLY_*`
-variable in the log (`::add-mask::`): the run's logs are public, and bucket names carry the test
-account's id.
+night shows everything that is wrong. The run's log is public, and bucket names
+carry the test account's id: the secrets keep both out of it.
 
 ## The sweep
 

@@ -1,7 +1,10 @@
 # Holds the provider to ankka's cloud provider scenarios, and to this repository's own, in a real
 # Google Cloud project: contracts/nightly.md of spec 001 says what each step is for, and
-# docs/nightly.md how the project is prepared. Everything that names the project is a repository
-# variable; there is no secret.
+# docs/nightly.md how the project is prepared.
+#
+# What names the project is held as repository secrets. None is a credential: the run signs in by
+# proving which repository it is. They are secrets because this log is public, and GitHub prints a
+# step's environment before the step runs, so nothing a step does can keep its own names out of it.
 name: nightly
 
 on:
@@ -18,19 +21,19 @@ permissions:
   id-token: write   # what proves to Google Cloud which repository and branch this is
 
 env:
-  NIGHTLY_ACCOUNT: ${{ vars.NIGHTLY_ACCOUNT }}
-  NIGHTLY_ACCOUNT_NUMBER: ${{ vars.NIGHTLY_ACCOUNT_NUMBER }}
+  NIGHTLY_ACCOUNT: ${{ secrets.NIGHTLY_ACCOUNT }}
+  NIGHTLY_ACCOUNT_NUMBER: ${{ secrets.NIGHTLY_ACCOUNT_NUMBER }}
   NIGHTLY_LOCATION: ${{ vars.NIGHTLY_LOCATION }}
   NIGHTLY_ZONE: ${{ vars.NIGHTLY_ZONE }}
-  NIGHTLY_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.NIGHTLY_WORKLOAD_IDENTITY_PROVIDER }}
-  NIGHTLY_WORKFLOW_IDENTITY: ${{ vars.NIGHTLY_WORKFLOW_IDENTITY }}
-  NIGHTLY_PROVIDER_IDENTITY: ${{ vars.NIGHTLY_PROVIDER_IDENTITY }}
-  NIGHTLY_REGISTRY: ${{ vars.NIGHTLY_REGISTRY }}
-  NIGHTLY_KMS_KEY: ${{ vars.NIGHTLY_KMS_KEY }}
-  CLOUDSDK_CORE_PROJECT: ${{ vars.NIGHTLY_ACCOUNT }}
+  NIGHTLY_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.NIGHTLY_WORKLOAD_IDENTITY_PROVIDER }}
+  NIGHTLY_WORKFLOW_IDENTITY: ${{ secrets.NIGHTLY_WORKFLOW_IDENTITY }}
+  NIGHTLY_PROVIDER_IDENTITY: ${{ secrets.NIGHTLY_PROVIDER_IDENTITY }}
+  NIGHTLY_REGISTRY: ${{ secrets.NIGHTLY_REGISTRY }}
+  NIGHTLY_KMS_KEY: ${{ secrets.NIGHTLY_KMS_KEY }}
+  CLOUDSDK_CORE_PROJECT: ${{ secrets.NIGHTLY_ACCOUNT }}
   RUN: ${{ github.run_number }}
   CLUSTER: nightly-${{ github.run_number }}
-  IMAGE: ${{ vars.NIGHTLY_REGISTRY }}/ankka-gcp:${{ github.sha }}
+  IMAGE: ${{ secrets.NIGHTLY_REGISTRY }}/ankka-gcp:${{ github.sha }}
   KUBECONFIG: ${{ github.workspace }}/target/kubeconfig
   ANKKA_CHECKOUT: ${{ github.workspace }}/target/ankka
 
@@ -39,13 +42,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      # The log is public, and the names of buckets carry the project's.
-      - name: Keep the test account's names out of the log
+      - name: Everything that names the test account is set
         run: |
           set -euo pipefail
           for name in $(compgen -e | grep '^NIGHTLY_'); do
-            test -n "${!name}" || { echo "::error::the repository variable $name is not set; docs/nightly.md says what it names"; exit 1; }
-            case $name in NIGHTLY_LOCATION|NIGHTLY_ZONE) ;; *) echo "::add-mask::${!name}" ;; esac
+            test -n "${!name}" || { echo "::error::$name is not set on the repository; docs/nightly.md says what it names"; exit 1; }
           done
       - uses: actions/checkout@v7
         with:
@@ -60,8 +61,8 @@ jobs:
           fetch-depth: 0
       - uses: google-github-actions/auth@v3
         with:
-          workload_identity_provider: ${{ vars.NIGHTLY_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.NIGHTLY_WORKFLOW_IDENTITY }}
+          workload_identity_provider: ${{ secrets.NIGHTLY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.NIGHTLY_WORKFLOW_IDENTITY }}
       - uses: google-github-actions/setup-gcloud@v3
         with:
           install_components: gke-gcloud-auth-plugin
@@ -97,7 +98,7 @@ jobs:
         working-directory: target/ankka
         env:
           ANKKA_CLOUD_PROVIDER: gcp
-          ANKKA_CLOUD_ACCOUNT: ${{ vars.NIGHTLY_ACCOUNT }}
+          ANKKA_CLOUD_ACCOUNT: ${{ secrets.NIGHTLY_ACCOUNT }}
           ANKKA_CLOUD_LOCATION: ${{ vars.NIGHTLY_LOCATION }}
           ANKKA_CLOUD_KMS_KEY: ""
           ANKKA_CLOUD_ROTATION_GRACE: 2m

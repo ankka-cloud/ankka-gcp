@@ -1,6 +1,8 @@
 """Hold every workflow to what the repository promises of them.
 
-- No stored credential: a workflow reads no secret but GITHUB_TOKEN, and names no key file.
+- No stored credential: a workflow reads no secret but GITHUB_TOKEN, and names no key file. The
+  nightly run reads seven more, by name, that say which project it works in and open nothing: they
+  are secrets only so that GitHub keeps them out of a public log.
 - Nothing a pull request or a push runs may sign in to Google Cloud or ask for an identity token.
 - A release is published by a `v*` tag and by nothing else.
 - The nightly run is started by its schedule or by a person, and removes its cluster whatever
@@ -19,6 +21,16 @@ import yaml
 SIGNS_IN = re.compile(r"google-github-actions/auth|id-token:\s*write|gcloud\s+auth")
 KEY_FILE = re.compile(r"credentials_json|GOOGLE_APPLICATION_CREDENTIALS|service-account.*\.json|private_key")
 PUBLISHES = re.compile(r"packages:\s*write|ghcr\.io|Docker/publish\b|gh\s+release\s+create")
+
+NAMES = {
+    "NIGHTLY_ACCOUNT",
+    "NIGHTLY_ACCOUNT_NUMBER",
+    "NIGHTLY_WORKLOAD_IDENTITY_PROVIDER",
+    "NIGHTLY_WORKFLOW_IDENTITY",
+    "NIGHTLY_PROVIDER_IDENTITY",
+    "NIGHTLY_REGISTRY",
+    "NIGHTLY_KMS_KEY",
+}
 
 
 def triggers(workflow: dict) -> dict:
@@ -40,7 +52,8 @@ def problems(path: pathlib.Path) -> list[str]:
     workflow = yaml.safe_load(text)
     on = triggers(workflow)
     found = []
-    for name in set(re.findall(r"secrets\.(\w+)", text)) - {"GITHUB_TOKEN"}:
+    admitted = {"GITHUB_TOKEN"} | (NAMES if path.name == "nightly.yml" else set())
+    for name in sorted(set(re.findall(r"secrets\.(\w+)", text)) - admitted):
         found.append(f"reads the secret {name}")
     if re.search(r"secrets\s*\[|secrets:\s*inherit", text):
         found.append("reads secrets without naming them")
@@ -57,6 +70,8 @@ def problems(path: pathlib.Path) -> list[str]:
         if set(on) != {"schedule", "workflow_dispatch"}:
             found.append("is a nightly run started by something other than its schedule or a person")
         steps = [s for job in workflow["jobs"].values() for s in job.get("steps", [])]
+        for name in sorted(n for n in NAMES if f"vars.{n}" in text):
+            found.append(f"takes {name} from a variable, which a public log shows")
         down = [s for s in steps if "cluster-down.sh" in str(s.get("run", ""))]
         if not down or any(s.get("if") != "always()" for s in down):
             found.append("does not always remove its cluster")
